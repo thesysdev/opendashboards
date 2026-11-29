@@ -8,6 +8,7 @@ import { agentTools, getGateway, maxRounds, model, SYSTEM_PROMPT, type TurnConte
 import { createAgUiTranslator, sse } from "@/lib/agent/ag-ui";
 import { DASHBOARD_STARTED } from "@/lib/agent/events";
 import { chatBodySchema, VIEWING_DASHBOARD } from "@/lib/agent/messages";
+import { BILLING_REFUSED, isBillingRefusal } from "@/lib/agent/refusals";
 import { getAppService, getThreadService } from "@/lib/apps";
 import { getDb } from "@/lib/db";
 import { decide } from "@/lib/orgs/policy";
@@ -191,12 +192,16 @@ export const POST = route<Ctx>(async (request, user, { params }) => {
 function turnFailure(error: unknown): { cause: string; message: string } {
   if (error instanceof APIError) {
     // An error Gateway sends inside the stream has no HTTP status; its code carries it ("429").
-    const status = error.status ?? (typeof error.code === "string" ? Number(error.code) : undefined);
+    const inStream = typeof error.code === "string" ? Number(error.code) : NaN;
+    const status = error.status ?? (Number.isInteger(inStream) ? inStream : undefined);
+    // Billing refusals come back as 429 too, so they're picked out first.
+    if (isBillingRefusal(status, error.message, [error.code, error.type])) {
+      return { cause: "billing_refused", message: BILLING_REFUSED };
+    }
     if (status === 429) {
       return { cause: "rate_limited", message: "OpenUI Gateway is rate-limiting requests right now. Try again in a minute." };
     }
     if (status === 401 || status === 403) return { cause: "key_refused", message: "OpenUI Gateway refused OpenDashboards' API key." };
-    if (status === 402) return { cause: "out_of_credits", message: "OpenUI Gateway says this account is out of credits." };
     if (typeof status === "number" && status >= 500) {
       return { cause: "upstream_error", message: `OpenUI Gateway had an error (HTTP ${status}). Try again.` };
     }

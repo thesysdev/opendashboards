@@ -1,7 +1,9 @@
+import { OpenUIApiError } from "@openuidev/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/** Stands in for OpenUI Cloud's streamed build: the messages it yields, in order. */
+/** Stands in for OpenUI Cloud's streamed build: the messages it yields, in order, then the error it throws, if any. */
 let messages: string[] = [];
+let failure: Error | undefined;
 const record = vi.fn(async () => ({ id: "row" }));
 const share = vi.fn(async () => true);
 
@@ -16,6 +18,7 @@ vi.mock("@/lib/dashboards", () => ({
       expect(options.stream).toBe(true);
       return (async function* () {
         yield* messages;
+        if (failure) throw failure;
       })();
     },
   }),
@@ -27,6 +30,7 @@ vi.mock("@/lib/dashboards", () => ({
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 
 const { agentTools } = await import("@/lib/agent");
+const { BILLING_REFUSED, isBillingRefusal } = await import("@/lib/agent/refusals");
 
 const input = JSON.stringify({ title: "Orders", description: "Orders by day.", prompt: "Orders by day from pg." });
 
@@ -64,6 +68,7 @@ async function runCreate(toolCallIds = ["call_1"]) {
 beforeEach(() => {
   record.mockClear();
   share.mockClear();
+  failure = undefined;
 });
 
 describe("create_dashboard, streamed", () => {
@@ -97,5 +102,55 @@ describe("create_dashboard, streamed", () => {
     await run();
     await run();
     expect(sent.map(([id]) => id)).toEqual(["call_1", "call_2"]);
+  });
+});
+
+describe("create_dashboard, refused for billing", () => {
+  it("says the API key is out of credits when Cloud refuses with a 429", async () => {
+    messages = [];
+    failure = new OpenUIApiError("The organization has insufficient balance.", "http_error", 429);
+    const { run } = await runCreate();
+    await expect(run()).resolves.toEqual({ error: { code: "billing_refused", message: BILLING_REFUSED } });
+  });
+
+  it("keeps a real rate limit apart", async () => {
+    messages = [];
+    failure = new OpenUIApiError("Too many requests", "http_error", 429);
+    const { run } = await runCreate();
+    await expect(run()).resolves.toEqual({ error: { code: "internal", message: "The tool failed unexpectedly." } });
+  });
+
+  it("rewords a build refused after it started, keeping its content line", async () => {
+    messages = ["Started Orders. id=art_1", "Couldn't create the dashboard: The organization has insufficient balance.\nid=art_1"];
+    const { run } = await runCreate();
+    await expect(run()).resolves.toBe(`Couldn't create the dashboard: ${BILLING_REFUSED}\nid=art_1`);
+  });
+});
+
+describe("isBillingRefusal", () => {
+  it.each([
+    "The organization has insufficient balance.",
+    "The active promotion limit was exceeded.",
+    "A configured billing limit was exceeded.",
+    "Usage limit exceeded for gemini-2.5-flash. Please try again later.",
+    "Organization billing suspended due to threshold limit. Please reach out to support to continue usage.",
+    "You have exceeded your plan quota. Please upgrade your plan.",
+    "Billing is blocked; only free resources within quota are allowed.",
+  ])("reads %j on a 429 as billing", (message) => {
+    expect(isBillingRefusal(429, message)).toBe(true);
+  });
+
+  it.each(["Too many requests", "ThrottlerException: Too Many Requests", "Billing is temporarily unavailable."])(
+    "reads %j on a 429 as not billing",
+    (message) => {
+      expect(isBillingRefusal(429, message)).toBe(false);
+    },
+  );
+
+  it("goes by the denial code when there is one, and by 402", () => {
+    expect(isBillingRefusal(429, "429 Rate limited", [null, "insufficient_balance"])).toBe(true);
+    expect(isBillingRefusal(429, "429 Rate limited", [null, "rate_limit_error"])).toBe(false);
+    expect(isBillingRefusal(402, "Payment required")).toBe(true);
+    expect(isBillingRefusal(500, "A configured billing limit was exceeded.")).toBe(false);
   });
 });

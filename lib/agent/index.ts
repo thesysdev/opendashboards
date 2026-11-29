@@ -1,5 +1,6 @@
 import "server-only";
 
+import { OpenUIApiError } from "@openuidev/server";
 import OpenAI from "openai";
 import type { RunnableToolFunctionWithContext } from "openai/lib/RunnableFunction";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
@@ -20,6 +21,7 @@ import spec from "@/lib/dashboards/generated/dashboard.spec.json";
 import { ToolError, toolsFor, type ToolContext } from "@/lib/tools";
 
 import type { DashboardStarted } from "./events";
+import { BILLING_REFUSED, isBillingRefusal } from "./refusals";
 
 /**
  * The Build agent: a plain tool loop over OpenUI Gateway. It explores the
@@ -104,6 +106,10 @@ function define(
           if (turn.signal.aborted) throw error;
           if (error instanceof ToolError) return { error: { code: error.code, message: error.message } };
           logError(`agent.${name}`, error);
+          // OpenUI Cloud refusing a build for billing reads as it does in the chat.
+          if (error instanceof OpenUIApiError && isBillingRefusal(error.status, error.message, [error.code])) {
+            return { error: { code: "billing_refused", message: BILLING_REFUSED } };
+          }
           return { error: { code: "internal", message: "The tool failed unexpectedly." } };
         }
       },
@@ -307,8 +313,22 @@ async function follow(
     throw new ToolError("no_artifact", "OpenUI Cloud didn't return a dashboard.");
   }
   // Failed before it had an id: Cloud's own sentence says why, for the model to act on.
-  if (!artifactOf(first)) throw new ToolError("build_failed", last);
-  return last;
+  if (!artifactOf(first)) throw new ToolError("build_failed", billingReworded(last));
+  return billingReworded(last);
+}
+
+/** Cloud's sentence for a failed build: "Couldn't create the dashboard: <why>" (or "edit"). */
+const FAILED_BUILD = /^(Couldn't (?:create|edit) the dashboard): (.+)$/m;
+
+/**
+ * A failed build's response with a billing refusal in OpenDashboards' words,
+ * so the model doesn't pass on "The organization has insufficient balance."
+ * as if it were the user's workspace. Its content line stays as it is.
+ */
+function billingReworded(response: string): string {
+  return response.replace(FAILED_BUILD, (line, failed: string, why: string) =>
+    isBillingRefusal(undefined, why) ? `${failed}: ${BILLING_REFUSED}` : line,
+  );
 }
 
 /**
