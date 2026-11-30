@@ -30,6 +30,9 @@ import type { DashboardStarted } from "./events";
 
 
 /** Model rounds per turn, tool calls included. */
+/** The header that names a request's session for OpenUI Cloud tracing. */
+export const SESSION_HEADER = "x-thesys-session-id";
+
 export const maxRounds = () => config().openui.maxAgentRounds;
 
 /** The model that runs the Build agent. */

@@ -6,7 +6,7 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 
 import { secrets } from "@/config";
 import { track } from "@/lib/analytics";
-import { agentTools, getGateway, maxRounds, model, SYSTEM_PROMPT, type TurnContext } from "@/lib/agent";
+import { agentTools, getGateway, maxRounds, model, SESSION_HEADER, SYSTEM_PROMPT, type TurnContext } from "@/lib/agent";
 import { createAgUiTranslator, sse } from "@/lib/agent/ag-ui";
 import { DASHBOARD_STARTED } from "@/lib/agent/events";
 import { answerStoppedCalls, chatBodySchema, VIEWING_DASHBOARD, type ChatBody } from "@/lib/agent/messages";
@@ -115,7 +115,8 @@ export const POST = route<Ctx>(async (request, user, { params }) => {
           toolContext: turn,
           stream: true,
         },
-        { signal: request.signal, maxChatCompletions: maxRounds() },
+        // The thread is the turn's session in the OpenUI console.
+        { signal: request.signal, maxChatCompletions: maxRounds(), headers: { [SESSION_HEADER]: threadId } },
       );
       runner.on("chunk", (chunk) => translate.chunk(chunk));
       runner.on("message", (message) => translate.message(message));
