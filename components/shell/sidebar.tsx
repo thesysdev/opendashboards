@@ -134,21 +134,16 @@ function CloseOnNavigate() {
 /**
  * Brings a collapsed sidebar back; shown only while it's collapsed (always,
  * on a phone). Clicking opens it for good on a wide screen, and floats it
- * over the page on a phone. An app's header has
- * one at its start. On pages without such a header the shell's own
- * (`floating`) sits at the top left of the content; it hides wherever a page
- * brings its own.
+ * over the page on a phone. It stays at the top left of the workspace
+ * content across page navigations.
  */
-export function OpenSidebarButton({ floating: shellsOwn = false, className }: { floating?: boolean; className?: string }) {
-  const preference = usePreference();
+export function OpenSidebarButton({ className }: { className?: string }) {
   const isFloating = useFloating();
   return (
     <Button
       variant="ghost"
       size="icon-sm"
       data-sidebar-open
-      data-pref={preference}
-      data-floating={shellsOwn || undefined}
       aria-label="Open the sidebar"
       aria-expanded={isFloating}
       title="Open the sidebar"
