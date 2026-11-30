@@ -1,6 +1,7 @@
 import { OpenUIApiError, ToolExecutionError } from "@openuidev/server";
 import { z } from "zod";
 
+import { BILLING_REFUSED, isBillingRefusal } from "@/lib/agent/refusals";
 import { track } from "@/lib/analytics";
 import { getDashboardService, getDashboards } from "@/lib/dashboards";
 import { cloudIdentity } from "@/lib/dashboards/cloud";
@@ -53,12 +54,19 @@ export const POST = route(async (request, user) => {
         tool: parsed.data.name,
         error_code: error.code,
       }, dashboard.grant.orgId);
-      return Response.json({ error: { code: error.code, message: error.message } }, { status: error.status ?? 400, headers: headers() });
+      return Response.json({ error: shown(error, error.code) }, { status: error.status ?? 400, headers: headers() });
     }
     if (error instanceof OpenUIApiError) {
       logError("interpreter", error);
-      return Response.json({ error: { code: "openui_error", message: error.message } }, { status: 502 });
+      return Response.json({ error: shown(error, "openui_error") }, { status: 502 });
     }
     throw error;
   }
 });
+
+/** The error as the dashboard shows it: the API refusing OpenDashboards' account reads as it does in the chat. */
+function shown(error: ToolExecutionError | OpenUIApiError, code: string): { code: string; message: string } {
+  return isBillingRefusal(error.status, error.message, [error.code])
+    ? { code: "billing_refused", message: BILLING_REFUSED }
+    : { code, message: error.message };
+}

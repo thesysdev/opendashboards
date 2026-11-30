@@ -201,7 +201,7 @@ function turnFailure(error: unknown): { cause: string; message: string } {
     if (status === 429) {
       return { cause: "rate_limited", message: "OpenUI Gateway is rate-limiting requests right now. Try again in a minute." };
     }
-    if (status === 401 || status === 403) return { cause: "key_refused", message: "OpenUI Gateway refused OpenDashboards' API key." };
+    if (status === 401 || status === 403) return { cause: "key_refused", message: "OpenUI Gateway refused OpenDashboards' API key. Email support@thesys.dev." };
     if (typeof status === "number" && status >= 500) {
       return { cause: "upstream_error", message: `OpenUI Gateway had an error (HTTP ${status}). Try again.` };
     }

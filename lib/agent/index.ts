@@ -105,6 +105,10 @@ function define(
         } catch (error) {
           if (turn.signal.aborted) throw error;
           if (error instanceof ToolError) return { error: { code: error.code, message: error.message } };
+          // Another change to the dashboard is still running: Cloud says to retry in a few seconds.
+          if (error instanceof OpenUIApiError && error.status === 409) {
+            return { error: { code: "edit_conflict", message: error.message } };
+          }
           logError(`agent.${name}`, error);
           // OpenUI Cloud refusing a build for billing reads as it does in the chat.
           if (error instanceof OpenUIApiError && isBillingRefusal(error.status, error.message, [error.code])) {

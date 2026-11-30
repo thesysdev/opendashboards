@@ -106,9 +106,12 @@ describe("create_dashboard, streamed", () => {
 });
 
 describe("create_dashboard, refused for billing", () => {
-  it("says the API key is out of credits when Cloud refuses with a 429", async () => {
+  const NEEDS_CREDITS =
+    "anthropic/claude-sonnet-5.5 needs credits or your own provider key (BYOK). Add credits or your own provider key (BYOK) at console.thesys.dev/billing.";
+
+  it("says OpenDashboards' account is out of credits when Cloud refuses with a 429", async () => {
     messages = [];
-    failure = new OpenUIApiError("The organization has insufficient balance.", "http_error", 429);
+    failure = new OpenUIApiError(NEEDS_CREDITS, "http_error", 429);
     const { run } = await runCreate();
     await expect(run()).resolves.toEqual({ error: { code: "billing_refused", message: BILLING_REFUSED } });
   });
@@ -121,7 +124,7 @@ describe("create_dashboard, refused for billing", () => {
   });
 
   it("rewords a build refused after it started, keeping its content line", async () => {
-    messages = ["Started Orders. id=art_1", "Couldn't create the dashboard: The organization has insufficient balance.\nid=art_1"];
+    messages = ["Started Orders. id=art_1", `Couldn't create the dashboard: ${NEEDS_CREDITS}\nid=art_1`];
     const { run } = await runCreate();
     await expect(run()).resolves.toBe(`Couldn't create the dashboard: ${BILLING_REFUSED}\nid=art_1`);
   });
@@ -129,28 +132,39 @@ describe("create_dashboard, refused for billing", () => {
 
 describe("isBillingRefusal", () => {
   it.each([
-    "The organization has insufficient balance.",
-    "The active promotion limit was exceeded.",
-    "A configured billing limit was exceeded.",
-    "Usage limit exceeded for gemini-2.5-flash. Please try again later.",
-    "Organization billing suspended due to threshold limit. Please reach out to support to continue usage.",
-    "You have exceeded your plan quota. Please upgrade your plan.",
-    "Billing is blocked; only free resources within quota are allowed.",
-  ])("reads %j on a 429 as billing", (message) => {
+    "c1/anthropic/claude-sonnet-4.6/v-20260331 needs credits or your own provider key (BYOK). Add credits or your own provider key (BYOK) at console.thesys.dev/billing.",
+    "You have insufficient credits to continue. Top up at console.thesys.dev/billing, or turn on auto top-up to avoid future disruption.",
+    "Your organization has reached its spend limit. Adjust it at console.thesys.dev/limits.",
+    "You've used all your API calls. Upgrade to the Build tier at console.thesys.dev/billing.",
+    "Your organization can only use free models right now. Add credits at console.thesys.dev/billing to use paid models.",
+    "You've used today's free-model requests. They reset at 00:00 UTC (in 8h 55m). Add credits or your own provider key (BYOK) at console.thesys.dev/billing.",
+    "Billing is paused for your organization. Check console.thesys.dev/billing, or contact support@thesys.dev.",
+    "Billing is not setup for your organization. Finish setting up billing for your organization at console.thesys.dev/billing.",
+    "You've used the available quota in your plan. Upgrade your plan to Build on console.thesys.dev/billing",
+    "Billing is suspended because your organization reached its usage threshold. Contact support@thesys.dev to continue.",
+  ])("reads %j as billing", (message) => {
     expect(isBillingRefusal(429, message)).toBe(true);
   });
 
-  it.each(["Too many requests", "ThrottlerException: Too Many Requests", "Billing is temporarily unavailable."])(
-    "reads %j on a 429 as not billing",
-    (message) => {
-      expect(isBillingRefusal(429, message)).toBe(false);
-    },
-  );
+  it.each([
+    "Too many requests",
+    "ThrottlerException: Too Many Requests",
+    "Billing is temporarily unavailable.",
+    "Invalid API key. You can find your API key at https://console.thesys.dev/keys",
+    "API Key not found",
+  ])("reads %j as not billing", (message) => {
+    expect(isBillingRefusal(429, message)).toBe(false);
+  });
 
   it("goes by the denial code when there is one, and by 402", () => {
     expect(isBillingRefusal(429, "429 Rate limited", [null, "insufficient_balance"])).toBe(true);
+    expect(isBillingRefusal(429, "Refused", ["LIMIT_EXCEEDED"])).toBe(true);
     expect(isBillingRefusal(429, "429 Rate limited", [null, "rate_limit_error"])).toBe(false);
     expect(isBillingRefusal(402, "Payment required")).toBe(true);
-    expect(isBillingRefusal(500, "A configured billing limit was exceeded.")).toBe(false);
+  });
+
+  it("reads a refusal sent inside a stream, which has no status and a generic type", () => {
+    const message = "Your organization has reached its spend limit. Adjust it at console.thesys.dev/limits.";
+    expect(isBillingRefusal(undefined, message, ["429", "invalid_request_error"])).toBe(true);
   });
 });
