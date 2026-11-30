@@ -495,7 +495,7 @@ function ExistingSignIns({ connections, disabled, onSignIn }: { connections: Per
   );
 }
 
-const AUTH_CHOICES: Record<McpAuth, { title: string; who: string }> = {
+const AUTH_CHOICES: Record<McpAuth, { title: string; who: string; note?: string }> = {
   oauth: { title: "Sign in", who: "With an account on the server" },
   key: { title: "API key", who: "Shared with your workspace" },
 };
@@ -559,16 +559,15 @@ function AuthChoice({
 }: {
   labelId: string;
   options: readonly McpAuth[];
-  /** The two ways' names, when the source has its own. */
-  choices?: Record<McpAuth, { title: string; who: string }>;
+  /** The two ways' names, and what to say under them, when the source has its own. */
+  choices?: Record<McpAuth, { title: string; who: string; note?: string }>;
   value: McpAuth;
   server: string;
   onChange: (value: McpAuth) => void;
 }) {
   const note =
-    value === "oauth"
-      ? `You sign in on ${server}'s own page.`
-      : "Sent with every request. Anyone you share a dashboard with sees what this key can see.";
+    choices[value].note ??
+    (value === "oauth" ? `You sign in on ${server}'s own page.` : "Sent with every request. Anyone you share a dashboard with sees what this key can see.");
   return (
     <Field>
       {options.length > 1 && <FieldLabel id={labelId}>Connect with</FieldLabel>}

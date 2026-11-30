@@ -53,7 +53,7 @@ export type FormSpec = {
    * Signing in (the service's own page) and/or a key. The switch (when both) goes after this field.
    * `choices`: the two ways' names, when the source has its own (a service account key, not an API key).
    */
-  oauth?: { after: string; options: readonly McpAuth[]; server: string; choices?: Record<McpAuth, { title: string; who: string }> };
+  oauth?: { after: string; options: readonly McpAuth[]; server: string; choices?: Record<McpAuth, { title: string; who: string; note?: string }> };
   /**
    * The source's own checks for its settings and its credential: the same ones the
    * server runs, so the form can show every problem before sending anything.
@@ -91,7 +91,11 @@ const GOOGLE_SIGN_IN_OR_KEY = (after: string) => ({
   server: "Google",
   choices: {
     oauth: { title: "Sign in with Google", who: "With your Google account" },
-    key: { title: "Service account key", who: "Shared with your workspace" },
+    key: {
+      title: "Service account key",
+      who: "Shared with your workspace",
+      note: "OpenDashboards reads as the service account. Anyone you share a dashboard with sees what it can see.",
+    },
   },
 });
 
