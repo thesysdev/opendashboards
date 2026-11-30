@@ -120,13 +120,7 @@ export function SourceFormDialog(props: Props) {
   /** The new connection to sign in for: its source and name, and for an MCP server, which one (a known one, or by its URL). */
   function signInRequest() {
     const connection = { orgId, type, name: values.name ?? "", sharing };
-    if (type !== "mcp") {
-      // The source's own settings the form asked for, such as a GA4 property: the sign-in only adds who signs in.
-      const settings = Object.fromEntries(
-        fields.filter((field) => field.name !== "name").map((field) => [field.name, values[field.name] ?? ""]),
-      );
-      return { ...settings, ...connection };
-    }
+    if (type !== "mcp") return connection;
     return service ? { ...connection, service } : { ...connection, url: values.url ?? "" };
   }
 

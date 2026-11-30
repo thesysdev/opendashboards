@@ -57,6 +57,9 @@ export const LEGACY_CONNECTORS: { key: string; label: string; description: strin
   entries: [source("ga4"), source("searchconsole")],
 };
 
+/** Whether a catalog entry is a legacy connector: listed apart, and not offered to someone just starting. */
+export const isLegacyConnector = (key: string) => LEGACY_CONNECTORS.entries.some((entry) => entry.key === key);
+
 const ALL = CATALOG_CATEGORIES.flatMap((category) => category.entries);
 
 export const POPULAR_KEYS = ["postgres", "posthog", "ga4v2", "searchconsolev2", "mcp:stripe", "mcp:linear"];

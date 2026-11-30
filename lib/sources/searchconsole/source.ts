@@ -23,7 +23,23 @@ const target = (connection: { config: SearchConsoleConfig; credential: string })
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Also v2's, run through Composio instead. */
+/** queryTool's arguments; v2 adds which property. */
+export const queryParameters = z.object({
+  startDate: z.string().regex(DATE).describe("First day, YYYY-MM-DD (Pacific time)."),
+  endDate: z.string().regex(DATE).describe("Last day, YYYY-MM-DD, inclusive."),
+  dimensions: z.array(z.enum(DIMENSIONS)).max(5).optional().describe("Group by these, in this order. None: one total row."),
+  filters: z
+    .array(z.object({ dimension: z.enum(FILTER_DIMENSIONS), operator: z.enum(OPERATORS), expression: z.string().min(1).max(4_096) }))
+    .max(10)
+    .optional()
+    .describe("All must match. Regex filters use RE2 syntax."),
+  type: z.enum(SEARCH_TYPES).optional().describe("Which Google surface. Default web."),
+  aggregationType: z.enum(["auto", "byPage", "byProperty"]).optional(),
+  dataState: z.enum(["final", "all"]).optional().describe("all: include the latest, still-changing days."),
+  rowLimit: z.number().int().min(1).max(25_000).optional(),
+});
+
+/** Also v2's, which runs it through Composio with a property argument. */
 export const queryTool: SourceTool<SearchConsoleConfig, SearchAnalyticsQuery> = {
   name: "searchconsole_query",
   description:
@@ -32,20 +48,7 @@ export const queryTool: SourceTool<SearchConsoleConfig, SearchAnalyticsQuery> = 
     "lowercase, e.g. usa), device (DESKTOP, MOBILE, TABLET) and searchAppearance. Data runs 2–3 days behind and goes back " +
     "16 months. Rare queries are left out for privacy, so per-query rows don't add up to the site total: for totals, query " +
     "without the query dimension. Returns { columns, rows, truncated }, rows ordered by clicks.",
-  parameters: z.object({
-    startDate: z.string().regex(DATE).describe("First day, YYYY-MM-DD (Pacific time)."),
-    endDate: z.string().regex(DATE).describe("Last day, YYYY-MM-DD, inclusive."),
-    dimensions: z.array(z.enum(DIMENSIONS)).max(5).optional().describe("Group by these, in this order. None: one total row."),
-    filters: z
-      .array(z.object({ dimension: z.enum(FILTER_DIMENSIONS), operator: z.enum(OPERATORS), expression: z.string().min(1).max(4_096) }))
-      .max(10)
-      .optional()
-      .describe("All must match. Regex filters use RE2 syntax."),
-    type: z.enum(SEARCH_TYPES).optional().describe("Which Google surface. Default web."),
-    aggregationType: z.enum(["auto", "byPage", "byProperty"]).optional(),
-    dataState: z.enum(["final", "all"]).optional().describe("all: include the latest, still-changing days."),
-    rowLimit: z.number().int().min(1).max(25_000).optional(),
-  }),
+  parameters: queryParameters,
   output: {
     columns: ["date", "clicks", "impressions", "ctr", "position"],
     rows: [

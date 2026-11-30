@@ -80,24 +80,6 @@ const SERVICE_ACCOUNT_KEY: FieldSpec = {
   description: "Only the account's email and private key are kept, encrypted.",
 };
 
-/** The property a Google Analytics connection reads, with a key or signed in. */
-const GA4_PROPERTY: FieldSpec = {
-  name: "propertyId",
-  label: "Property ID",
-  kind: "text",
-  placeholder: "123456789",
-  description: "In GA4: Admin → Property settings. Numbers only, not the G- measurement ID.",
-};
-
-/** The property a Search Console connection reads, with a key or signed in. */
-const SEARCH_CONSOLE_PROPERTY: FieldSpec = {
-  name: "siteUrl",
-  label: "Property",
-  kind: "text",
-  placeholder: "sc-domain:example.com",
-  description: "As Search Console shows it: sc-domain:example.com for a Domain property, or https://www.example.com/ for a URL prefix.",
-};
-
 const CREATE_SERVICE_ACCOUNT = [
   "In the Google Cloud console: IAM & Admin → Service accounts → Create service account, e.g. dashboards-reader. It needs no project roles.",
   "Open the account → Keys → Add key → Create new key → JSON.",
@@ -107,26 +89,17 @@ const CREATE_SERVICE_ACCOUNT = [
  * A source that connects only by signing in: a name, then the platform's own
  * sign-in page. There's no key to paste.
  */
-function signInOnlyForm(input: {
-  label: string;
-  description: string;
-  placeholder: string;
-  server: string;
-  config: z.ZodType;
-  /** What the source reads, asked for before signing in (a GA4 property, say). */
-  fields?: FieldSpec[];
-}): FormSpec {
-  const fields: FieldSpec[] = [{ name: "name", label: "Name", kind: "text", placeholder: input.placeholder, initial: input.label }, ...(input.fields ?? [])];
+function signInOnlyForm(input: { label: string; description: string; placeholder: string; server: string; config: z.ZodType }): FormSpec {
   return {
     title: `Connect ${input.label}`,
     description: input.description,
-    fields,
+    fields: [{ name: "name", label: "Name", kind: "text", placeholder: input.placeholder, initial: input.label }],
     // Never shown or sent: signing in is the only way.
     credential: { name: "signIn", label: "Sign-in", kind: "password", optional: true },
     replaceTitle: "Sign in again",
     replaceAction: "Sign in",
     secretNoun: "sign-ins",
-    oauth: { after: fields[fields.length - 1].name, options: ["oauth"], server: input.server },
+    oauth: { after: "name", options: ["oauth"], server: input.server },
     schemas: { config: input.config, credential: z.string() },
   };
 }
@@ -232,7 +205,13 @@ GRANT SELECT ON your_db.* TO dashboards_reader;`,
     description: "OpenDashboards reads reports from your GA4 property, read-only, to build dashboards.",
     fields: [
       { name: "name", label: "Name", kind: "text", placeholder: "Website analytics" },
-      GA4_PROPERTY,
+      {
+        name: "propertyId",
+        label: "Property ID",
+        kind: "text",
+        placeholder: "123456789",
+        description: "In GA4: Admin → Property settings. Numbers only, not the G- measurement ID.",
+      },
     ],
     credential: SERVICE_ACCOUNT_KEY,
     replaceTitle: "Replace key",
@@ -254,7 +233,13 @@ GRANT SELECT ON your_db.* TO dashboards_reader;`,
     description: "OpenDashboards reads your site's Google Search performance, read-only, to build dashboards.",
     fields: [
       { name: "name", label: "Name", kind: "text", placeholder: "Google Search" },
-      SEARCH_CONSOLE_PROPERTY,
+      {
+        name: "siteUrl",
+        label: "Property",
+        kind: "text",
+        placeholder: "sc-domain:example.com",
+        description: "As Search Console shows it: sc-domain:example.com for a Domain property, or https://www.example.com/ for a URL prefix.",
+      },
     ],
     credential: SERVICE_ACCOUNT_KEY,
     replaceTitle: "Replace key",
@@ -287,19 +272,17 @@ GRANT SELECT ON your_db.* TO dashboards_reader;`,
   }),
   ga4v2: signInOnlyForm({
     label: "Google Analytics",
-    description: "OpenDashboards reads reports from your GA4 property, read-only, to build dashboards. You sign in with Google.",
-    placeholder: "Website analytics",
+    description: "OpenDashboards reads reports from the GA4 properties your Google account can see, read-only, to build dashboards. You sign in with Google.",
+    placeholder: "Google Analytics",
     server: "Google",
     config: ga4v2ConfigSchema,
-    fields: [GA4_PROPERTY],
   }),
   searchconsolev2: signInOnlyForm({
     label: "Search Console",
-    description: "OpenDashboards reads your site's Google Search performance, read-only, to build dashboards. You sign in with Google.",
-    placeholder: "Google Search",
+    description: "OpenDashboards reads Google Search performance for the sites your Google account can see, read-only, to build dashboards. You sign in with Google.",
+    placeholder: "Search Console",
     server: "Google",
     config: searchConsolev2ConfigSchema,
-    fields: [SEARCH_CONSOLE_PROPERTY],
   }),
   googlebusiness: signInOnlyForm({
     label: "Google Business Profile",

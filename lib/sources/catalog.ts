@@ -65,25 +65,15 @@ export type SourceOption = {
   label: string;
   blurb: string;
   tile: string;
-  /** Kept for the connections saved with it; new ones use its v2. Listed apart, under Legacy connectors. */
-  legacy: boolean;
 };
 
-/**
- * Legacy sources: Google Analytics and Search Console with a service account
- * key. Their connections keep working, and new ones can still be added, from
- * the catalog's collapsed Legacy connectors; new connections sign in with
- * Google (ga4v2, searchconsolev2).
- */
-export const LEGACY_TYPES: readonly ConnectionType[] = ["ga4", "searchconsole"];
-
 export const SOURCE_OPTIONS: SourceOption[] = CATALOGS.flatMap(({ type, label, blurb, tile }): SourceOption[] => [
-  { key: type, type, flavor: null, label, blurb, tile, legacy: LEGACY_TYPES.includes(type) },
+  { key: type, type, flavor: null, label, blurb, tile },
   // Postgres-compatible services sit right after Postgres.
   ...(type === "postgres"
     ? POSTGRES_FLAVOR_KEYS.map((flavor) => {
         const { label, blurb, tile } = POSTGRES_FLAVORS[flavor];
-        return { key: flavor, type: "postgres" as const, flavor, label, blurb, tile, legacy: false };
+        return { key: flavor, type: "postgres" as const, flavor, label, blurb, tile };
       })
     : []),
 ]);
