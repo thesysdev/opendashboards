@@ -32,20 +32,16 @@ function mcp(service: McpServiceKey): CatalogEntry {
 /** The generic MCP connector: any remote server, typed in. */
 export const ANY_MCP_SERVER = source("mcp");
 
-export type CatalogCategory = {
-  key: string;
-  label: string;
-  /** One line under the label. */
-  description?: string;
-  /**
-   * Shown closed until opened, and left out of Popular, search and
-   * onboarding: for sources kept for the connections already made with them.
-   */
-  collapsed?: boolean;
-  entries: CatalogEntry[];
-};
+/**
+ * Google Analytics and Search Console with a service account key: kept for
+ * the connections already made with them. New ones sign in with Google.
+ */
+const LEGACY_KEYS = ["ga4", "searchconsole"];
 
-export const CATALOG_CATEGORIES: CatalogCategory[] = [
+/** Whether a catalog entry is a legacy connector, which isn't offered to someone just starting. */
+export const isLegacyConnector = (key: string) => LEGACY_KEYS.includes(key);
+
+export const CATALOG_CATEGORIES: { key: string; label: string; entries: CatalogEntry[] }[] = [
   {
     key: "databases",
     label: "Databases and warehouses",
@@ -56,20 +52,15 @@ export const CATALOG_CATEGORIES: CatalogCategory[] = [
   { key: "revenue", label: "Sales and revenue", entries: [mcp("stripe"), mcp("attio")] },
   { key: "support", label: "Support", entries: [mcp("intercom")] },
   { key: "engineering", label: "Engineering", entries: [mcp("linear"), mcp("jira"), mcp("github"), mcp("sentry")] },
+  // Always last. Their blurb says how they connect: their names are the same as the sources that sign in.
   {
     key: "legacy",
     label: "Legacy connectors",
-    description: "These connect with a Google Cloud service account key. New connections sign in with Google instead.",
-    collapsed: true,
-    entries: [source("ga4"), source("searchconsole")],
+    entries: LEGACY_KEYS.map((key) => ({ ...source(key), blurb: "With a Google Cloud service account key" })),
   },
 ];
 
-/** What Popular and search draw from: the entries of the categories that aren't collapsed. */
-const ALL = CATALOG_CATEGORIES.filter((category) => !category.collapsed).flatMap((category) => category.entries);
-
-/** Whether a catalog entry is listed only in collapsed categories: not offered to someone just starting. */
-export const isCollapsedOnly = (key: string) => !ALL.some((entry) => entry.key === key) && CATALOG_CATEGORIES.some((category) => category.entries.some((entry) => entry.key === key));
+const ALL = CATALOG_CATEGORIES.flatMap((category) => category.entries);
 
 export const POPULAR_KEYS = ["postgres", "posthog", "ga4v2", "searchconsolev2", "mcp:stripe", "mcp:linear"];
 export const POPULAR: CatalogEntry[] = POPULAR_KEYS.map((key) => {

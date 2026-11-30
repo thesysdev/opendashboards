@@ -9,7 +9,7 @@ import { apps, connectionSignIns, dataConnections, pendingSignIns } from "@/lib/
 import { plaintextSecretBox } from "@/lib/secrets/plaintext";
 import { availableSources } from "@/lib/sources/available";
 import { SOURCE_OPTIONS } from "@/lib/sources/catalog";
-import { CATALOG_CATEGORIES, isCollapsedOnly, POPULAR, searchCatalog } from "@/lib/sources/directory";
+import { CATALOG_CATEGORIES, isLegacyConnector, POPULAR, searchCatalog } from "@/lib/sources/directory";
 import { ComposioError, type ComposioDeps } from "@/lib/sources/composio/client";
 import type { Ga4v2Config } from "@/lib/sources/ga4v2/catalog";
 import { ga4v2Deps, ga4v2Source } from "@/lib/sources/ga4v2/source";
@@ -57,19 +57,21 @@ const ok = (data: unknown) => ({ body: { successful: true, error: null, data } }
 const account = (toolkit: string) => ({ body: { id: "ca_123", status: "ACTIVE", user_id: "od-user", toolkit: { slug: toolkit } } });
 
 describe("the legacy sources", () => {
-  it("are listed only under the collapsed Legacy connectors category, and can still be added", () => {
-    const legacy = CATALOG_CATEGORIES.find((category) => category.key === "legacy");
-    expect(legacy).toMatchObject({ label: "Legacy connectors", collapsed: true });
-    expect(legacy?.entries.map((entry) => entry.key)).toEqual(["ga4", "searchconsole"]);
-    // Onboarding leaves them out: they're only in a collapsed category.
-    expect(SOURCE_OPTIONS.filter((option) => isCollapsedOnly(option.key)).map((option) => option.type)).toEqual(["ga4", "searchconsole"]);
-    // Not in the open categories, Popular or search.
-    const open = CATALOG_CATEGORIES.filter((category) => !category.collapsed).flatMap((category) => category.entries);
-    const main = [...open, ...POPULAR].map((entry) => entry.key);
-    expect(main).toEqual(expect.arrayContaining(["ga4v2", "searchconsolev2"]));
-    expect(main).not.toContain("ga4");
-    expect(main).not.toContain("searchconsole");
-    expect(searchCatalog("google analytics").map((entry) => entry.key)).toEqual(["ga4v2"]);
+  it("are the last catalog category, apart from the sources that sign in, and can still be added", () => {
+    const last = CATALOG_CATEGORIES[CATALOG_CATEGORIES.length - 1];
+    expect(last).toMatchObject({ key: "legacy", label: "Legacy connectors" });
+    expect(last.entries.map((entry) => entry.key)).toEqual(["ga4", "searchconsole"]);
+    // Same names as v2: their blurb says how they connect, so search tells them apart.
+    expect(searchCatalog("google analytics").map((entry) => [entry.key, entry.blurb])).toEqual([
+      ["ga4v2", "GA4 traffic, engagement and conversions"],
+      ["ga4", "With a Google Cloud service account key"],
+    ]);
+    // Not in the other categories or Popular, and onboarding leaves them out.
+    const elsewhere = [...CATALOG_CATEGORIES.slice(0, -1).flatMap((category) => category.entries), ...POPULAR].map((entry) => entry.key);
+    expect(elsewhere).toEqual(expect.arrayContaining(["ga4v2", "searchconsolev2"]));
+    expect(elsewhere).not.toContain("ga4");
+    expect(elsewhere).not.toContain("searchconsole");
+    expect(SOURCE_OPTIONS.filter((option) => isLegacyConnector(option.key)).map((option) => option.type)).toEqual(["ga4", "searchconsole"]);
     // Still available, so a key connection can be added there, and the ones saved keep working.
     expect(availableSources()).toEqual(expect.arrayContaining(["ga4", "searchconsole"]));
   });

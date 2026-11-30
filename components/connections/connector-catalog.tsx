@@ -85,15 +85,7 @@ export function ConnectorCatalog({
           )}
           <Group label="Popular" entries={shown(POPULAR)} onPick={pick} disabled={paused} />
           {CATALOG_CATEGORIES.map((category) => (
-            <Group
-              key={category.key}
-              label={category.label}
-              description={category.description}
-              collapsed={category.collapsed}
-              entries={shown(category.entries)}
-              onPick={pick}
-              disabled={paused}
-            />
+            <Group key={category.key} label={category.label} entries={shown(category.entries)} onPick={pick} disabled={paused} />
           ))}
         </>
       )}
@@ -125,47 +117,20 @@ export function ConnectorCatalog({
   );
 }
 
-type EntriesProps = {
+function Group({
+  label,
+  entries,
+  onPick,
+  disabled,
+}: {
+  label: string;
   entries: CatalogEntry[];
   onPick: (entry: CatalogEntry) => void;
   disabled: boolean;
-};
-
-const HEADING = "mb-2.5 text-xs font-medium tracking-wide text-muted-foreground uppercase";
-
-/** A category: its label, then its entries. A collapsed one stays closed until opened, and isn't shown with nothing in it. */
-function Group({
-  label,
-  description,
-  collapsed = false,
-  ...entries
-}: { label: string; description?: string; collapsed?: boolean } & EntriesProps) {
-  const body = (
-    <>
-      {description && <p className="mb-2.5 text-xs text-muted-foreground">{description}</p>}
-      <EntryGrid {...entries} />
-    </>
-  );
-  if (collapsed) {
-    if (entries.entries.length === 0) return null;
-    return (
-      <details className="mb-7">
-        <summary className={`${HEADING} cursor-pointer select-none`}>{label}</summary>
-        {body}
-      </details>
-    );
-  }
+}) {
   return (
     <section className="mb-7">
-      <h3 className={HEADING}>{label}</h3>
-      {body}
-    </section>
-  );
-}
-
-function EntryGrid({ entries, onPick, disabled }: EntriesProps) {
-  return (
-    <>
+      <h3 className="mb-2.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">{label}</h3>
       {/* Fixed-width cards: a short row stays short instead of stretching. */}
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))] gap-2.5">
         {entries.map((entry) => (
@@ -185,6 +150,6 @@ function EntryGrid({ entries, onPick, disabled }: EntriesProps) {
           </li>
         ))}
       </ul>
-    </>
+    </section>
   );
 }

@@ -12,7 +12,7 @@ import { SourceFormDialog } from "@/components/connections/source-form-dialog";
 import { SourceTile } from "@/components/connections/source-tile";
 import { Button } from "@/components/ui/button";
 import type { SourceOption } from "@/lib/sources/catalog";
-import { isCollapsedOnly } from "@/lib/sources/directory";
+import { isLegacyConnector } from "@/lib/sources/directory";
 import { cn } from "@/lib/utils";
 
 import { DISCOVERY_PROMPT } from "./discovery-prompt";
@@ -276,8 +276,8 @@ function DataStep({
       <section>
         <Label>{hasData ? "Or connect another source" : "Connect a source"}</Label>
         <ul className="grid gap-3 sm:grid-cols-2">
-          {/* Collapsed categories (the legacy connectors) are kept for connections already made with them: new people start with the current ones. */}
-          {sources.filter((source) => !isCollapsedOnly(source.key)).map((source) => (
+          {/* Legacy connectors are kept for connections already made with them: new people start with the current ones. */}
+          {sources.filter((source) => !isLegacyConnector(source.key)).map((source) => (
             <li key={source.key}>
               <button
                 type="button"
