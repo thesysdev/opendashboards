@@ -5,7 +5,7 @@ import { useState } from "react";
 
 import { Input } from "@/components/ui/input";
 import type { SourceOption } from "@/lib/sources/catalog";
-import { ANY_MCP_SERVER, CATALOG_CATEGORIES, LEGACY_CONNECTORS, POPULAR, searchCatalog, type CatalogEntry } from "@/lib/sources/directory";
+import { ANY_MCP_SERVER, CATALOG_CATEGORIES, POPULAR, searchCatalog, type CatalogEntry } from "@/lib/sources/directory";
 
 import { LimitPrompt, useAtLimit, useViewOnly } from "@/components/billing/workspace-plan";
 
@@ -85,9 +85,16 @@ export function ConnectorCatalog({
           )}
           <Group label="Popular" entries={shown(POPULAR)} onPick={pick} disabled={paused} />
           {CATALOG_CATEGORIES.map((category) => (
-            <Group key={category.key} label={category.label} entries={shown(category.entries)} onPick={pick} disabled={paused} />
+            <Group
+              key={category.key}
+              label={category.label}
+              description={category.description}
+              collapsed={category.collapsed}
+              entries={shown(category.entries)}
+              onPick={pick}
+              disabled={paused}
+            />
           ))}
-          <Legacy entries={shown(LEGACY_CONNECTORS.entries)} onPick={pick} disabled={paused} />
         </>
       )}
 
@@ -124,26 +131,35 @@ type EntriesProps = {
   disabled: boolean;
 };
 
-function Group({ label, ...entries }: { label: string } & EntriesProps) {
+const HEADING = "mb-2.5 text-xs font-medium tracking-wide text-muted-foreground uppercase";
+
+/** A category: its label, then its entries. A collapsed one stays closed until opened, and isn't shown with nothing in it. */
+function Group({
+  label,
+  description,
+  collapsed = false,
+  ...entries
+}: { label: string; description?: string; collapsed?: boolean } & EntriesProps) {
+  const body = (
+    <>
+      {description && <p className="mb-2.5 text-xs text-muted-foreground">{description}</p>}
+      <EntryGrid {...entries} />
+    </>
+  );
+  if (collapsed) {
+    if (entries.entries.length === 0) return null;
+    return (
+      <details className="mb-7">
+        <summary className={`${HEADING} cursor-pointer select-none`}>{label}</summary>
+        {body}
+      </details>
+    );
+  }
   return (
     <section className="mb-7">
-      <h3 className="mb-2.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">{label}</h3>
-      <EntryGrid {...entries} />
+      <h3 className={HEADING}>{label}</h3>
+      {body}
     </section>
-  );
-}
-
-/** The legacy connectors, collapsed until opened: kept for connections already made with them. */
-function Legacy(props: EntriesProps) {
-  if (props.entries.length === 0) return null;
-  return (
-    <details className="group mb-7">
-      <summary className="mb-2.5 cursor-pointer text-xs font-medium tracking-wide text-muted-foreground uppercase select-none">
-        {LEGACY_CONNECTORS.label}
-      </summary>
-      <p className="mb-2.5 text-xs text-muted-foreground">{LEGACY_CONNECTORS.description}</p>
-      <EntryGrid {...props} />
-    </details>
   );
 }
 
