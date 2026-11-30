@@ -41,7 +41,7 @@ export function identifyWorkspace(orgId: string, createdAt: Date = new Date()): 
  * PostHog can break funnels and usage down by plan.
  */
 export function identifyWorkspacePlan(orgId: string, plan: { plan_id: string; seats: number; subscription_status: string }): void {
-  const client = posthog();
+  const client = posthogClient();
   if (!client) return;
   client.groupIdentify({ groupType: ORG_GROUP, groupKey: orgId, properties: plan });
   waitUntil(client.flush().catch(() => {}));
