@@ -634,7 +634,11 @@ export function createConnectionService(deps: ConnectionServiceDeps) {
     /** The sources this deployment is set up to connect, in catalog order. */
     sourceOptions(): SourceOption[] {
       const available = availableSources();
-      return SOURCE_OPTIONS.filter((option) => available.includes(option.type));
+      return SOURCE_OPTIONS.filter((option) => available.includes(option.type)).map((option) => ({
+        ...option,
+        // A source that also takes a key, whose sign-in isn't set up here: the form offers only the key.
+        signInOff: deps.sources(option.type).signIn?.available?.() === false,
+      }));
     },
 
     /** Every demo dataset on offer, and whether the org has it installed. */
@@ -736,6 +740,8 @@ export function createConnectionService(deps: ConnectionServiceDeps) {
 
         const settings = source.configSchema.safeParse(rawConfig);
         if (!settings.success) return fromValidation(settings.error);
+        // A sign-in's settings never come with a key: its credential is per person, from signing in.
+        if (isSignIn(settings.data)) return fail({ code: "validation", message: `${source.label} connects by signing in, not with a key.` });
         const credential = source.credential.schema.safeParse(rawCredential);
         if (!credential.success) return fromValidation(credential.error, () => source.credential.field);
         const tooLarge = refuseIfTooLarge(type, credential.data, "create");
@@ -1247,7 +1253,7 @@ export function createConnectionService(deps: ConnectionServiceDeps) {
               type: config.type,
               config,
               secret: null,
-              credentialHint: source.credential.hint(input.credential),
+              credentialHint: (source.signIn?.hint ?? source.credential.hint)(input.credential),
               status: "ok",
               lastCheckedAt: now(),
             });

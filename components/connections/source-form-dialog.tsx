@@ -34,6 +34,8 @@ type Props = {
   secretMode: SecretMode;
   /** With type "mcp": a known server from the catalog, whose endpoint is fixed. */
   service?: McpServiceKey;
+  /** Signing in to this source isn't set up on this deployment: a source that also takes a key offers only that. */
+  signInOff?: boolean;
 } & (
   | { mode: "create"; /** Called with the new connection's id once it's saved. */ onCreated?: (id: string) => void }
   | { mode: "replace"; connection: { id: string; name: string } }
@@ -42,12 +44,13 @@ type Props = {
 /** Adds a MySQL, ClickHouse or BigQuery connection, or replaces its password or key. */
 export function SourceFormDialog(props: Props) {
   const orgId = useWorkspaceId();
-  const { type, open, onOpenChange, secretMode, service } = props;
+  const { type, open, onOpenChange, secretMode, service, signInOff } = props;
   const replacing = props.mode === "replace";
   const spec = service && type === "mcp" && !replacing ? mcpPresetForm(MCP_SERVICES[service]) : SOURCE_FORMS[type];
   const allFields = replacing ? [spec.credential] : [...spec.fields, spec.credential];
-  // MCP servers: sign in with OAuth (the server's own page), or an API key, as the server allows.
-  const authOptions: readonly McpAuth[] = spec.oauth && !replacing ? spec.oauth.options : ["key"];
+  // Signing in (the service's own page) or a key, as the source allows; only the key where signing in isn't set up here.
+  const oauth = signInOff ? undefined : spec.oauth;
+  const authOptions: readonly McpAuth[] = oauth && !replacing ? oauth.options : ["key"];
   const [auth, setAuth] = useState<McpAuth>(authOptions[0]);
   const signingIn = auth === "oauth";
   // A sign-in's kind, fixed once added: everyone signs in themselves, or everyone runs as whoever signs in now.
@@ -120,7 +123,8 @@ export function SourceFormDialog(props: Props) {
   /** The new connection to sign in for: its source and name, and for an MCP server, which one (a known one, or by its URL). */
   function signInRequest() {
     const connection = { orgId, type, name: values.name ?? "", sharing };
-    if (type !== "mcp") return connection;
+    // The source's own settings the form asked for (a GA4 property, say): the sign-in only adds who signs in.
+    if (type !== "mcp") return { ...Object.fromEntries(fields.filter((field) => field.name !== "name").map((field) => [field.name, values[field.name] ?? ""])), ...connection };
     return service ? { ...connection, service } : { ...connection, url: values.url ?? "" };
   }
 
@@ -332,12 +336,13 @@ export function SourceFormDialog(props: Props) {
                 ) : (
                   <div className="grid grid-cols-2 gap-3">{row.map(renderField)}</div>
                 )}
-                {spec.oauth && !replacing && row.some((field) => field.name === spec.oauth?.after) && (
+                {oauth && !replacing && row.some((field) => field.name === oauth.after) && (
                   <AuthChoice
                     labelId={id("auth")}
                     options={authOptions}
+                    choices={oauth.choices}
                     value={auth}
-                    server={spec.oauth.server}
+                    server={oauth.server}
                     onChange={(value) => {
                       setAuth(value);
                       setFieldErrors({});
@@ -345,13 +350,14 @@ export function SourceFormDialog(props: Props) {
                     }}
                   />
                 )}
-                {spec.oauth && !replacing && signingIn && row.some((field) => field.name === spec.oauth?.after) && (
-                  <SharingChoice labelId={id("sharing")} value={sharing} server={spec.oauth.server} onChange={setSharing} />
+                {oauth && !replacing && signingIn && row.some((field) => field.name === oauth.after) && (
+                  <SharingChoice labelId={id("sharing")} value={sharing} server={oauth.server} onChange={setSharing} />
                 )}
               </Fragment>
             ))}
 
-            {!replacing && spec.help && (
+            {/* How to set up a key: nothing to set up when signing in. */}
+            {!replacing && !signingIn && spec.help && (
               <details className="group rounded-lg border px-3 py-2 text-sm">
                 <summary className="cursor-pointer text-muted-foreground select-none group-open:mb-2">{spec.help.summary}</summary>
                 <p className="mb-2 text-xs text-muted-foreground">{spec.help.intro}</p>
@@ -546,12 +552,15 @@ function SharingChoice({
 function AuthChoice({
   labelId,
   options,
+  choices = AUTH_CHOICES,
   value,
   server,
   onChange,
 }: {
   labelId: string;
   options: readonly McpAuth[];
+  /** The two ways' names, when the source has its own. */
+  choices?: Record<McpAuth, { title: string; who: string }>;
   value: McpAuth;
   server: string;
   onChange: (value: McpAuth) => void;
@@ -576,8 +585,8 @@ function AuthChoice({
         >
           {options.map((option) => (
             <ToggleGroupItem key={option} value={option} className="h-auto flex-1 flex-col gap-0 py-2">
-              <span className="text-sm font-medium">{AUTH_CHOICES[option].title}</span>
-              <span className="text-xs font-normal text-muted-foreground">{AUTH_CHOICES[option].who}</span>
+              <span className="text-sm font-medium">{choices[option].title}</span>
+              <span className="text-xs font-normal text-muted-foreground">{choices[option].who}</span>
             </ToggleGroupItem>
           ))}
         </ToggleGroup>

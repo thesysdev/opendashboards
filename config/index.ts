@@ -73,14 +73,23 @@ export const secrets = {
   stripeSecretKey: () => process.env.STRIPE_SECRET_KEY,
   /** Verifies that webhook events came from Stripe. */
   stripeWebhookSecret: () => process.env.STRIPE_WEBHOOK_SECRET,
-  /** Composio's project API key, for Google Ads and Meta Ads. Unset: those sources can't be connected. */
+  /**
+   * Composio's project API key, for the sources that sign in through it. Unset:
+   * Google Ads and Meta Ads can't be connected, and Google Analytics and Search
+   * Console connect only with a service account key.
+   */
   composioApiKey: () => process.env.COMPOSIO_API_KEY,
   /**
-   * The Composio auth configs (Composio-managed OAuth) each ads source signs
-   * in through. Not secret, but set per Composio project.
+   * The Composio auth configs (Composio-managed OAuth) each source signs in
+   * through, by Composio toolkit. Not secret, but set per Composio project.
    */
-  composioAuthConfig: (toolkit: "googleads" | "metaads") =>
-    ({ googleads: process.env.COMPOSIO_GOOGLEADS_AUTH_CONFIG_ID, metaads: process.env.COMPOSIO_METAADS_AUTH_CONFIG_ID })[toolkit],
+  composioAuthConfig: (toolkit: "googleads" | "metaads" | "google_analytics" | "google_search_console") =>
+    ({
+      googleads: process.env.COMPOSIO_GOOGLEADS_AUTH_CONFIG_ID,
+      metaads: process.env.COMPOSIO_METAADS_AUTH_CONFIG_ID,
+      google_analytics: process.env.COMPOSIO_GA4_AUTH_CONFIG_ID,
+      google_search_console: process.env.COMPOSIO_SEARCHCONSOLE_AUTH_CONFIG_ID,
+    })[toolkit],
 };
 
 /**

@@ -59,6 +59,8 @@ export type SourceOption = {
   label: string;
   blurb: string;
   tile: string;
+  /** Signing in isn't set up on this deployment, so a source that also takes a key offers only that. */
+  signInOff?: boolean;
 };
 
 export const SOURCE_OPTIONS: SourceOption[] = CATALOGS.flatMap(({ type, label, blurb, tile }): SourceOption[] => [

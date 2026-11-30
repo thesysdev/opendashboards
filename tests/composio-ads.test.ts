@@ -155,8 +155,8 @@ describe("a failed tool run asks the account whether the sign-in is lost", () =>
     ]);
     // Composio's request id is logged with the error, never shown.
     expect((failure as Error).message).toContain("req_7f3a9c");
-    expect(JSON.stringify(composioToError(metaAdsCatalog, failure))).not.toContain("req_7f3a9c");
-    expect(composioToError(metaAdsCatalog, failure)).toMatchObject({ status: "invalid", error: { code: "reauth_required" } });
+    expect(JSON.stringify(composioToError({ toolkit: "metaads", label: metaAdsCatalog.label }, failure))).not.toContain("req_7f3a9c");
+    expect(composioToError({ toolkit: "metaads", label: metaAdsCatalog.label }, failure)).toMatchObject({ status: "invalid", error: { code: "reauth_required" } });
   });
 
   it("reads a revoked, inactive, disabled or deleted account as a lost sign-in, whatever the error says", async () => {
@@ -302,10 +302,10 @@ describe("rows", () => {
 describe("errors", () => {
   it("each source names itself, and a lost sign-in asks to sign in again", () => {
     const lost = new ComposioError("reauth_required", "expired", "metaads");
-    expect(composioToError(googleAdsCatalog, lost)).toBeNull();
+    expect(composioToError({ toolkit: "googleads", label: googleAdsCatalog.label }, lost)).toBeNull();
     // An error that doesn't say which source it's from isn't claimed, rather than named after the wrong one.
-    expect(composioToError(googleAdsCatalog, new ComposioError("unavailable"))).toBeNull();
-    expect(composioToError(metaAdsCatalog, lost)).toEqual({
+    expect(composioToError({ toolkit: "googleads", label: googleAdsCatalog.label }, new ComposioError("unavailable"))).toBeNull();
+    expect(composioToError({ toolkit: "metaads", label: metaAdsCatalog.label }, lost)).toEqual({
       status: "invalid",
       error: { code: "reauth_required", message: "The sign-in to Meta Ads expired or was revoked. Sign in again from Data Connections." },
     });

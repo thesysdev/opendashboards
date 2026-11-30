@@ -4,14 +4,24 @@ import { z } from "zod";
 
 import { config as appConfig } from "@/config";
 
+import { ComposioError, type ComposioDeps } from "../composio/client";
+import { checkAccount, composioToError, readComposioCredential, releaseAccount } from "../composio/shared";
+import { composioSignIn } from "../composio/sign-in";
 import { GoogleApiError } from "../google/api";
 import { readServiceAccountKey, serviceAccountKeySchema } from "../google/credential";
 import type { ConnectionSource, SourceError, SourceTool } from "../types";
 
 import { ga4Catalog, type Ga4Config } from "./catalog";
-import { FIELD_NAME, listGa4Fields, runGa4Report, testGa4, type Ga4Report } from "./client";
+import { FIELD_NAME, listGa4Fields, runGa4Report, TEST_REPORT, testGa4, type Ga4Report } from "./client";
+import { GA4_TOOLKIT, listSignedInFields, runSignedInReport } from "./composio";
 
 const target = (connection: { config: Ga4Config; credential: string }) => ({ ...connection.config, credential: connection.credential });
+
+/** A connection signed in with Google (through Composio), rather than connected with a service account's key. */
+const signedIn = (config: Ga4Config) => config.oauth !== undefined;
+
+/** Tests only: where Composio calls go. */
+export const ga4Deps: { composio?: ComposioDeps } = {};
 
 /** YYYY-MM-DD, or GA4's relative dates: today, yesterday, NdaysAgo. */
 const GA_DATE = /^(\d{4}-\d{2}-\d{2}|today|yesterday|\d{1,4}daysAgo)$/;
@@ -52,7 +62,9 @@ const reportTool: SourceTool<Ga4Config, Ga4Report> = {
   },
   callers: ["agent", "dashboard"],
   execute: (connection, report, { caller, signal }) =>
-    runGa4Report(target(connection), report, appConfig().googleAnalytics.maxRows[caller], signal),
+    signedIn(connection.config)
+      ? runSignedInReport(connection, report, appConfig().googleAnalytics.maxRows[caller], signal, ga4Deps.composio)
+      : runGa4Report(target(connection), report, appConfig().googleAnalytics.maxRows[caller], signal),
 };
 
 const fieldsTool: SourceTool<Ga4Config, { kind?: "dimension" | "metric"; search?: string }> = {
@@ -68,7 +80,8 @@ const fieldsTool: SourceTool<Ga4Config, { kind?: "dimension" | "metric"; search?
     truncated: false,
   },
   callers: ["agent"],
-  execute: (connection, options, { signal }) => listGa4Fields(target(connection), options, signal),
+  execute: (connection, options, { signal }) =>
+    signedIn(connection.config) ? listSignedInFields(connection, options, signal, ga4Deps.composio) : listGa4Fields(target(connection), options, signal),
 };
 
 const invalid = (error: SourceError) => ({ status: "invalid" as const, error });
@@ -82,11 +95,20 @@ export const ga4Source: ConnectionSource<Ga4Config> = {
     purpose: "ga4-service-account",
     hint: (credential) => readServiceAccountKey(credential).client_email,
   },
-  async test(config, credential) {
-    await testGa4({ ...config, credential });
+  async test(config, credential, signal) {
+    if (!signedIn(config)) {
+      await testGa4({ ...config, credential });
+      return [];
+    }
+    // The account must be this sign-in's and active, and able to read the property typed in: a report proves both.
+    await checkAccount(GA4_TOOLKIT, readComposioCredential(credential), ga4Deps.composio, signal);
+    await runSignedInReport({ id: "", name: "", config, credential }, TEST_REPORT, 1, signal ?? new AbortController().signal, ga4Deps.composio);
     return [];
   },
+  signIn: composioSignIn(GA4_TOOLKIT, () => ga4Deps.composio),
+  release: (credential) => releaseAccount(credential, ga4Deps.composio),
   toError(error) {
+    if (error instanceof ComposioError) return signedInError(error);
     if (!(error instanceof GoogleApiError)) return null;
     switch (error.code) {
       case "key_rejected":
@@ -131,3 +153,19 @@ export const ga4Source: ConnectionSource<Ga4Config> = {
   },
   tools: [reportTool, fieldsTool],
 };
+
+/**
+ * A signed-in connection's failure. Google's refusal to read the property
+ * comes back through Composio as a failed tool run, so it's told apart by
+ * Google's own status in its message: the account can't see this property.
+ */
+function signedInError(error: ComposioError) {
+  if (error.toolkit === GA4_TOOLKIT && error.code === "bad_request" && /PERMISSION_DENIED|sufficient permissions/i.test(error.detail ?? "")) {
+    return invalid({
+      code: "access_denied",
+      field: "propertyId",
+      message: "Your Google account can't read this property. Check the property ID, or ask its admin to add you in Admin → Property access management (Viewer is enough).",
+    });
+  }
+  return composioToError({ toolkit: GA4_TOOLKIT, label: ga4Catalog.label }, error);
+}

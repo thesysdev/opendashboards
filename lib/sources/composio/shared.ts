@@ -30,19 +30,22 @@ export function writeComposioCredential(account: ComposioAccountRef): string {
   return JSON.stringify(storedSchema.parse(account));
 }
 
+/** What the UI shows for a Composio sign-in: which account, shortened. */
+export function composioHint(credential: string): string {
+  const { connectedAccountId } = readComposioCredential(credential);
+  return `Composio ${connectedAccountId.slice(0, 5)}…${connectedAccountId.slice(-4)}`;
+}
+
 /**
- * The credential part of a Composio source. There's nothing to paste: these
- * connect only by signing in, so the form's credential check always refuses.
+ * The credential part of a source that only signs in through Composio.
+ * There's nothing to paste, so the form's credential check always refuses.
  */
 export function composioCredential(label: string, purpose: string): ConnectionSource<ComposioSignInConfig>["credential"] {
   return {
     field: "signIn",
     schema: z.string().refine(() => false, `${label} connects by signing in, not with a key.`),
     purpose,
-    hint: (credential) => {
-      const { connectedAccountId } = readComposioCredential(credential);
-      return `Composio ${connectedAccountId.slice(0, 5)}…${connectedAccountId.slice(-4)}`;
-    },
+    hint: composioHint,
   };
 }
 
@@ -67,7 +70,7 @@ export async function checkAccount(toolkit: ComposioToolkit, account: ComposioAc
  */
 export async function runAs(
   toolkit: ComposioToolkit,
-  connection: OpenConnection<ComposioSignInConfig>,
+  connection: OpenConnection<unknown>,
   slug: string,
   args: Record<string, unknown>,
   signal: AbortSignal,
@@ -87,15 +90,15 @@ export async function runAs(
 }
 
 /**
- * The user-facing error for a Composio failure of one source (its type and
- * catalog label). Only its own: an error that doesn't say which source it's
- * from isn't claimed.
+ * The user-facing error for a Composio failure of one source (the toolkit it
+ * signs in through, and its catalog label). Only its own: an error that
+ * doesn't say which toolkit it's from isn't claimed.
  */
 export function composioToError(
-  { type, label }: { type: ComposioToolkit; label: string },
+  { toolkit, label }: { toolkit: ComposioToolkit; label: string },
   error: unknown,
 ): { error: SourceError; status: "invalid" | "unavailable" } | null {
-  if (!(error instanceof ComposioError) || error.toolkit !== type) return null;
+  if (!(error instanceof ComposioError) || error.toolkit !== toolkit) return null;
   const unavailable = (code: string, message: string) => ({ status: "unavailable" as const, error: { code, message } });
   switch (error.code) {
     case "not_configured":

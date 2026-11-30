@@ -1,10 +1,16 @@
 import { z } from "zod";
 
+import { composioSignInMarkerSchema } from "../composio/catalog";
 import type { SourceCatalog } from "../types";
 
 /**
  * Which Google Analytics 4 property a connection reads. Safe for the
- * browser: the service account key is the credential, never here.
+ * browser: the credential (a service account key, or a sign-in) is never here.
+ *
+ * Connects either way: with a service account's key, or by signing in with
+ * Google through Composio, marked by `oauth`. Only the sign-in sets it, when
+ * the connection is added (lib/connections/sign-in.ts), and a key connection
+ * never has it: connections already saved with a key stay key connections.
  */
 
 export const ga4ConfigSchema = z
@@ -15,6 +21,7 @@ export const ga4ConfigSchema = z
       .trim()
       .transform((value) => value.replace(/^properties\//, ""))
       .pipe(z.string().regex(/^\d{4,15}$/, "Enter the numeric property ID from Admin → Property settings (not the G- measurement ID).")),
+    oauth: composioSignInMarkerSchema.optional(),
   })
   .strict();
 
@@ -26,5 +33,10 @@ export const ga4Catalog: SourceCatalog<Ga4Config, "ga4"> = {
   blurb: "GA4 traffic, engagement and conversions",
   tile: "GA",
   configSchema: ga4ConfigSchema,
-  describe: (config) => ({ source: "Google Analytics", shortSource: "GA4", detail: `Property ${config.propertyId}`, tile: "GA" }),
+  describe: (config) => ({
+    source: "Google Analytics",
+    shortSource: "GA4",
+    detail: `Property ${config.propertyId}${config.oauth ? " · Signed in with Google" : ""}`,
+    tile: "GA",
+  }),
 };

@@ -49,8 +49,11 @@ export type FormSpec = {
   help?: { summary: string; intro: string; code?: string; steps?: string[] };
   /** What "plaintext" storage mode warns about. */
   secretNoun: string;
-  /** MCP servers: signing in with OAuth and/or an API key. The switch (when both) goes after this field. */
-  oauth?: { after: string; options: readonly McpAuth[]; server: string };
+  /**
+   * Signing in (the service's own page) and/or a key. The switch (when both) goes after this field.
+   * `choices`: the two ways' names, when the source has its own (a service account key, not an API key).
+   */
+  oauth?: { after: string; options: readonly McpAuth[]; server: string; choices?: Record<McpAuth, { title: string; who: string }> };
   /**
    * The source's own checks for its settings and its credential: the same ones the
    * server runs, so the form can show every problem before sending anything.
@@ -76,6 +79,21 @@ const SERVICE_ACCOUNT_KEY: FieldSpec = {
   fileAccept: "application/json,.json",
   description: "Only the account's email and private key are kept, encrypted.",
 };
+
+/**
+ * A Google source that connects either way: signing in with Google (each
+ * person, or shared), or a service account's key. Signing in comes first:
+ * there's nothing to set up in Google Cloud.
+ */
+const GOOGLE_SIGN_IN_OR_KEY = (after: string) => ({
+  after,
+  options: ["oauth", "key"] as const,
+  server: "Google",
+  choices: {
+    oauth: { title: "Sign in with Google", who: "With your Google account" },
+    key: { title: "Service account key", who: "Shared with your workspace" },
+  },
+});
 
 const CREATE_SERVICE_ACCOUNT = [
   "In the Google Cloud console: IAM & Admin → Service accounts → Create service account, e.g. dashboards-reader. It needs no project roles.",
@@ -220,6 +238,7 @@ GRANT SELECT ON your_db.* TO dashboards_reader;`,
       ],
     },
     secretNoun: "keys",
+    oauth: GOOGLE_SIGN_IN_OR_KEY("propertyId"),
     schemas: { config: ga4ConfigSchema, credential: serviceAccountKeySchema },
   },
   searchconsole: {
@@ -248,6 +267,7 @@ GRANT SELECT ON your_db.* TO dashboards_reader;`,
       ],
     },
     secretNoun: "keys",
+    oauth: GOOGLE_SIGN_IN_OR_KEY("siteUrl"),
     schemas: { config: searchConsoleConfigSchema, credential: serviceAccountKeySchema },
   },
   googleads: signInOnlyForm({

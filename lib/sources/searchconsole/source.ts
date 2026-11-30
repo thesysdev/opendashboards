@@ -4,6 +4,9 @@ import { z } from "zod";
 
 import { config as appConfig } from "@/config";
 
+import { ComposioError, type ComposioDeps } from "../composio/client";
+import { checkAccount, composioToError, readComposioCredential, releaseAccount } from "../composio/shared";
+import { composioSignIn } from "../composio/sign-in";
 import { GoogleApiError } from "../google/api";
 import { readServiceAccountKey, serviceAccountKeySchema } from "../google/credential";
 import type { ConnectionSource, SourceError, SourceTool } from "../types";
@@ -15,11 +18,19 @@ import {
   OPERATORS,
   querySearchAnalytics,
   SEARCH_TYPES,
+  testQuery,
   testSearchConsole,
   type SearchAnalyticsQuery,
 } from "./client";
+import { querySignedIn, SEARCH_CONSOLE_TOOLKIT } from "./composio";
 
 const target = (connection: { config: SearchConsoleConfig; credential: string }) => ({ ...connection.config, credential: connection.credential });
+
+/** A connection signed in with Google (through Composio), rather than connected with a service account's key. */
+const signedIn = (config: SearchConsoleConfig) => config.oauth !== undefined;
+
+/** Tests only: where Composio calls go. */
+export const searchConsoleDeps: { composio?: ComposioDeps } = {};
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -55,7 +66,9 @@ const queryTool: SourceTool<SearchConsoleConfig, SearchAnalyticsQuery> = {
   },
   callers: ["agent", "dashboard"],
   execute: (connection, query, { caller, signal }) =>
-    querySearchAnalytics(target(connection), query, appConfig().searchConsole.maxRows[caller], signal),
+    signedIn(connection.config)
+      ? querySignedIn(connection, query, appConfig().searchConsole.maxRows[caller], signal, searchConsoleDeps.composio)
+      : querySearchAnalytics(target(connection), query, appConfig().searchConsole.maxRows[caller], signal),
 };
 
 const invalid = (error: SourceError) => ({ status: "invalid" as const, error });
@@ -69,11 +82,20 @@ export const searchConsoleSource: ConnectionSource<SearchConsoleConfig> = {
     purpose: "searchconsole-service-account",
     hint: (credential) => readServiceAccountKey(credential).client_email,
   },
-  async test(config, credential) {
-    await testSearchConsole({ ...config, credential });
+  async test(config, credential, signal) {
+    if (!signedIn(config)) {
+      await testSearchConsole({ ...config, credential });
+      return [];
+    }
+    // The account must be this sign-in's and active, and able to read the property typed in: a query proves both.
+    await checkAccount(SEARCH_CONSOLE_TOOLKIT, readComposioCredential(credential), searchConsoleDeps.composio, signal);
+    await querySignedIn({ id: "", name: "", config, credential }, testQuery(), 1, signal ?? new AbortController().signal, searchConsoleDeps.composio);
     return [];
   },
+  signIn: composioSignIn(SEARCH_CONSOLE_TOOLKIT, () => searchConsoleDeps.composio),
+  release: (credential) => releaseAccount(credential, searchConsoleDeps.composio),
   toError(error) {
+    if (error instanceof ComposioError) return signedInError(error);
     if (!(error instanceof GoogleApiError)) return null;
     switch (error.code) {
       case "key_rejected":
@@ -119,3 +141,19 @@ export const searchConsoleSource: ConnectionSource<SearchConsoleConfig> = {
   },
   tools: [queryTool],
 };
+
+/**
+ * A signed-in connection's failure. Google's refusal to read the property
+ * comes back through Composio as a failed tool run, so it's told apart by
+ * Google's own words in its message: the account can't see this property.
+ */
+function signedInError(error: ComposioError) {
+  if (error.toolkit === SEARCH_CONSOLE_TOOLKIT && error.code === "bad_request" && /PERMISSION_DENIED|sufficient permission/i.test(error.detail ?? "")) {
+    return invalid({
+      code: "access_denied",
+      field: "siteUrl",
+      message: "Your Google account can't read this property. Check it's written exactly as Search Console shows it, or ask its owner to add you under Settings → Users and permissions.",
+    });
+  }
+  return composioToError({ toolkit: SEARCH_CONSOLE_TOOLKIT, label: searchConsoleCatalog.label }, error);
+}

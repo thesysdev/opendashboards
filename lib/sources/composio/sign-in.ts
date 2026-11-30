@@ -5,19 +5,19 @@ import { randomUUID } from "node:crypto";
 import { SignInRefused } from "../sign-in";
 import type { SourceSignIn } from "../types";
 
-import { createSignInLink, getAccount, type ComposioDeps, type ComposioToolkit } from "./client";
-import type { ComposioSignInConfig } from "./catalog";
-import { readComposioCredential, releaseAccount, writeComposioCredential } from "./shared";
+import { COMPOSIO_SIGN_IN_MARKER } from "./catalog";
+import { createSignInLink, getAccount, isConfigured, type ComposioDeps, type ComposioToolkit } from "./client";
+import { composioHint, readComposioCredential, releaseAccount, writeComposioCredential } from "./shared";
 
 /**
- * Signing in to Google Ads or Meta Ads through Composio: its hosted page runs
- * the ad platform's OAuth on Composio's approved app, and Composio keeps the
- * tokens. What's kept, pending and once saved, is only which Composio account
- * it made: known from the start, so the callback's own query parameters are
- * never trusted for it. Whether that account is this sign-in's and usable is
- * the source's `test`, run when the sign-in is saved.
+ * Signing in to a source through Composio: its hosted page runs the
+ * platform's OAuth (Google's, Meta's) on Composio's approved app, and Composio
+ * keeps the tokens. What's kept, pending and once saved, is only which
+ * Composio account it made: known from the start, so the callback's own query
+ * parameters are never trusted for it. Whether that account is this
+ * sign-in's and usable is the source's `test`, run when the sign-in is saved.
  */
-export function composioSignIn(toolkit: ComposioToolkit, deps: () => ComposioDeps | undefined): SourceSignIn<ComposioSignInConfig> {
+export function composioSignIn<Config>(toolkit: ComposioToolkit, deps: () => ComposioDeps | undefined): SourceSignIn<Config> {
   return {
     async start({ callbackUrl }) {
       // A Composio user per sign-in: one person's accounts can never answer for another's.
@@ -33,11 +33,14 @@ export function composioSignIn(toolkit: ComposioToolkit, deps: () => ComposioDep
     },
 
     discard: (pending) => releaseAccount(pending, deps()),
+    marker: COMPOSIO_SIGN_IN_MARKER,
+    hint: composioHint,
+    available: () => isConfigured(toolkit, deps()),
   };
 }
 
 /**
- * An account that didn't come back active: left or lapsed at the ad platform
+ * An account that didn't come back active: left or lapsed at the platform
  * reads as denied, a failure as failed. Any other status is "account_other", failed.
  */
 const NOT_ACTIVE: Record<string, "denied" | "failed"> = { INITIATED: "denied", INACTIVE: "denied", EXPIRED: "denied", REVOKED: "denied", FAILED: "failed" };
