@@ -226,6 +226,8 @@ export const TOOLKIT_VERSIONS: Record<ComposioToolkit, string> = {
   metaads: "20261116_00",
   google_analytics: "20261125_00",
   google_search_console: "20261116_00",
+  // Composio doesn't version this toolkit yet: this is its only version.
+  google_business_profile: "00000000_00",
 };
 
 /** Who a tool runs as: one connected account of one Composio user. */

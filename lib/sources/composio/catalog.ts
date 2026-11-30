@@ -4,9 +4,10 @@ import { z } from "zod";
  * The Composio toolkits sources sign in through, by Composio's slug. Client-safe.
  * For Google Ads and Meta Ads it's also their connection type; Google
  * Analytics and Search Console sign in through `google_analytics` and
- * `google_search_console` as `ga4v2` and `searchconsolev2`.
+ * `google_search_console` as `ga4v2` and `searchconsolev2`, and Google
+ * Business Profile through `google_business_profile` as `googlebusiness`.
  */
-export const COMPOSIO_TOOLKITS = ["googleads", "metaads", "google_analytics", "google_search_console"] as const;
+export const COMPOSIO_TOOLKITS = ["googleads", "metaads", "google_analytics", "google_search_console", "google_business_profile"] as const;
 export type ComposioToolkit = (typeof COMPOSIO_TOOLKITS)[number];
 
 /**

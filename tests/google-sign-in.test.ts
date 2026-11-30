@@ -12,6 +12,8 @@ import { SOURCE_OPTIONS } from "@/lib/sources/catalog";
 import { ComposioError, type ComposioDeps } from "@/lib/sources/composio/client";
 import type { Ga4v2Config } from "@/lib/sources/ga4v2/catalog";
 import { ga4v2Deps, ga4v2Source } from "@/lib/sources/ga4v2/source";
+import type { GoogleBusinessConfig } from "@/lib/sources/googlebusiness/catalog";
+import { googleBusinessDeps, googleBusinessSource, toKeywordRows } from "@/lib/sources/googlebusiness/source";
 import type { SearchConsolev2Config } from "@/lib/sources/searchconsolev2/catalog";
 import { searchConsolev2Deps, searchConsolev2Source } from "@/lib/sources/searchconsolev2/source";
 import type { ConnectionSource, OpenConnection } from "@/lib/sources/types";
@@ -249,5 +251,111 @@ describe("signing in to Google Analytics", () => {
     }
     ga4v2Deps.composio = composio.deps;
     expect(service.sourceOptions().map((option) => option.type)).toContain("ga4v2");
+  });
+});
+
+describe("Google Business Profile", () => {
+  const business: OpenConnection<GoogleBusinessConfig> = { id: "c3", name: "GBP", config: { oauth: { provider: "composio" } }, credential };
+  const READ_ONLY = new Set([
+    "GOOGLE_BUSINESS_PROFILE_GET_ACCOUNTS",
+    "GOOGLE_BUSINESS_PROFILE_LIST_LOCATIONS",
+    "GOOGLE_BUSINESS_PROFILE_GET_DAILY_METRICS",
+    "GOOGLE_BUSINESS_PROFILE_GET_REVIEWS",
+    "GOOGLE_BUSINESS_PROFILE_LIST_SEARCH_KEYWORD_IMPRESSIONS",
+  ]);
+
+  it("reads daily metrics as one row per day, a day Google left out of a metric being 0", async () => {
+    const point = (day: number, value?: string) => ({ date: { year: 2026, month: 11, day }, ...(value !== undefined && { value }) });
+    const { deps, calls } = fakeComposio(() =>
+      ok({
+        metric_time_series: [
+          { daily_metric: "CALL_CLICKS", dated_values: [point(2, "4"), point(1)] },
+          { daily_metric: "WEBSITE_CLICKS", dated_values: [point(1, "7"), point(2, "9")] },
+        ],
+      }),
+    );
+    googleBusinessDeps.composio = deps;
+    const result = await tool(googleBusinessSource, "googlebusiness_metrics").execute(
+      business,
+      tool(googleBusinessSource, "googlebusiness_metrics").parameters.parse({ location: "1234", metrics: ["CALL_CLICKS", "WEBSITE_CLICKS"], startDate: "2026-11-01", endDate: "2026-11-02" }),
+      { signal, caller: "dashboard" },
+    );
+    expect(result).toEqual({
+      columns: ["date", "CALL_CLICKS", "WEBSITE_CLICKS"],
+      rows: [
+        { date: "2026-11-01", CALL_CLICKS: 0, WEBSITE_CLICKS: 7 },
+        { date: "2026-11-02", CALL_CLICKS: 4, WEBSITE_CLICKS: 9 },
+      ],
+      truncated: false,
+    });
+    expect(calls[0].body).toMatchObject({
+      version: "00000000_00",
+      arguments: { location_name: "locations/1234", daily_metrics: ["CALL_CLICKS", "WEBSITE_CLICKS"], start_date: "2026-11-01", end_date: "2026-11-02" },
+    });
+  });
+
+  it("reads reviews page by page up to the limit, with the location's rating and count", async () => {
+    const review = (stars: string, replied: boolean) => ({
+      create_time: "2026-11-02T10:00:00Z",
+      star_rating: stars,
+      comment: "Nice",
+      reviewer: { display_name: "Asha" },
+      ...(replied && { review_reply: { comment: "Thanks!", update_time: "2026-11-03T08:00:00Z" } }),
+    });
+    const pages = [
+      { reviews: [review("FIVE", true), review("TWO", false)], has_more: true, next_cursor: "p2", average_rating: 4.4, total_review_count: 120 },
+      { reviews: [review("FOUR", false)], has_more: true, next_cursor: "p3", average_rating: 4.4, total_review_count: 120 },
+    ];
+    const { deps, calls } = fakeComposio(() => ok(pages[Math.min(calls.length - 1, 1)]));
+    googleBusinessDeps.composio = deps;
+    const reviews = tool(googleBusinessSource, "googlebusiness_reviews");
+    const result = await reviews.execute(business, reviews.parameters.parse({ location: "locations/1234", limit: 3 }), { signal, caller: "agent" });
+    expect(result).toMatchObject({
+      rows: [
+        { starRating: 5, replied: true, replyTime: "2026-11-03T08:00:00Z", reviewer: "Asha" },
+        { starRating: 2, replied: false, replyTime: null },
+        { starRating: 4, replied: false },
+      ],
+      truncated: true,
+      averageRating: 4.4,
+      totalReviewCount: 120,
+    });
+    expect(calls.map((call) => call.body?.arguments)).toEqual([
+      { location_name: "locations/1234", page_size: 3 },
+      { location_name: "locations/1234", page_size: 1, cursor: "p2" },
+    ]);
+  });
+
+  it("reads search keywords most impressions first, those under Google's threshold last", () => {
+    expect(
+      toKeywordRows({
+        search_keyword_counts: [
+          { search_keyword: "acme croissant", insights_value: { threshold: "15" } },
+          { search_keyword: "bakery near me", insights_value: { value: "1840" } },
+          { search_keyword: "acme bakery", insights_value: { value: "320" } },
+        ],
+      }),
+    ).toEqual([
+      { keyword: "bakery near me", impressions: 1840, below: null },
+      { keyword: "acme bakery", impressions: 320, below: null },
+      { keyword: "acme croissant", impressions: null, below: 15 },
+    ]);
+  });
+
+  it("only ever calls Composio's read-only tools: the sign-in could also reply to reviews or edit the listing", async () => {
+    const { deps, calls } = fakeComposio((path) =>
+      path.includes("/connected_accounts/") ? { body: { id: "ca_123", status: "ACTIVE", user_id: "od-user", toolkit: { slug: "google_business_profile" } } } : ok({}),
+    );
+    googleBusinessDeps.composio = deps;
+    const args: Record<string, unknown> = {
+      googlebusiness_locations: {},
+      googlebusiness_metrics: { location: "1", metrics: ["CALL_CLICKS"], startDate: "2026-11-01", endDate: "2026-11-02" },
+      googlebusiness_reviews: { location: "1" },
+      googlebusiness_keywords: { location: "1", startMonth: "2026-09", endMonth: "2026-10" },
+    };
+    for (const each of googleBusinessSource.tools) await each.execute(business, each.parameters.parse(args[each.name]), { signal, caller: "agent" });
+    await googleBusinessSource.test({ oauth: { provider: "composio" } }, credential, signal);
+    const slugs = calls.filter((call) => call.path.includes("/tools/execute/")).map((call) => call.path.split("/").pop()!);
+    expect(new Set(slugs)).toEqual(READ_ONLY);
   });
 });

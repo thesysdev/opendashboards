@@ -351,6 +351,7 @@ function DataStep({
       <SourceFormDialog {...dialog} type="bigquery" open={adding?.type === "bigquery"} />
       <SourceFormDialog {...dialog} type="googleads" open={adding?.type === "googleads"} />
       <SourceFormDialog {...dialog} type="metaads" open={adding?.type === "metaads"} />
+      <SourceFormDialog {...dialog} type="googlebusiness" open={adding?.type === "googlebusiness"} />
       {/* Through ConnectDialog: it can switch to the legacy key form. */}
       <ConnectDialog source={{ type: "ga4v2", flavor: null }} open={adding?.type === "ga4v2"} onOpenChange={dialog.onOpenChange} secretMode={secretMode} onCreated={onPickOnly} />
       <ConnectDialog

@@ -75,7 +75,8 @@ export const secrets = {
   stripeWebhookSecret: () => process.env.STRIPE_WEBHOOK_SECRET,
   /**
    * Composio's project API key, for the sources that sign in through it
-   * (Google Ads, Meta Ads, Google Analytics, Search Console). Unset: those
+   * (Google Ads, Meta Ads, Google Analytics, Search Console, Google Business
+   * Profile). Unset: those
    * can't be added; connections already saved with a key keep working.
    */
   composioApiKey: () => process.env.COMPOSIO_API_KEY,
@@ -83,12 +84,13 @@ export const secrets = {
    * The Composio auth configs (Composio-managed OAuth) each source signs in
    * through, by Composio toolkit. Not secret, but set per Composio project.
    */
-  composioAuthConfig: (toolkit: "googleads" | "metaads" | "google_analytics" | "google_search_console") =>
+  composioAuthConfig: (toolkit: "googleads" | "metaads" | "google_analytics" | "google_search_console" | "google_business_profile") =>
     ({
       googleads: process.env.COMPOSIO_GOOGLEADS_AUTH_CONFIG_ID,
       metaads: process.env.COMPOSIO_METAADS_AUTH_CONFIG_ID,
       google_analytics: process.env.COMPOSIO_GA4_AUTH_CONFIG_ID,
       google_search_console: process.env.COMPOSIO_SEARCHCONSOLE_AUTH_CONFIG_ID,
+      google_business_profile: process.env.COMPOSIO_GOOGLEBUSINESS_AUTH_CONFIG_ID,
     })[toolkit],
 };
 

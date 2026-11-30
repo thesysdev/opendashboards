@@ -20,6 +20,7 @@ describe("which sources are available", () => {
     COMPOSIO_METAADS_AUTH_CONFIG_ID: "ac_m",
     COMPOSIO_GA4_AUTH_CONFIG_ID: "ac_ga",
     COMPOSIO_SEARCHCONSOLE_AUTH_CONFIG_ID: "ac_sc",
+    COMPOSIO_GOOGLEBUSINESS_AUTH_CONFIG_ID: "ac_gb",
   };
   const missingWith = (env: Record<string, string>) => {
     for (const name of Object.keys(composio)) vi.stubEnv(name, env[name] ?? "");
@@ -32,10 +33,10 @@ describe("which sources are available", () => {
   };
 
   it("leaves out a source this deployment isn't set up for", () => {
-    expect(missingWith({})).toEqual(["googleads", "metaads", "ga4v2", "searchconsolev2"]);
+    expect(missingWith({})).toEqual(["googleads", "metaads", "ga4v2", "searchconsolev2", "googlebusiness"]);
     // An auth config for one toolkit sets up only that one.
-    expect(missingWith({ COMPOSIO_API_KEY: "key", COMPOSIO_METAADS_AUTH_CONFIG_ID: "ac_m" })).toEqual(["googleads", "ga4v2", "searchconsolev2"]);
-    expect(missingWith({ COMPOSIO_API_KEY: "key", COMPOSIO_GA4_AUTH_CONFIG_ID: "ac_ga" })).toEqual(["googleads", "metaads", "searchconsolev2"]);
+    expect(missingWith({ COMPOSIO_API_KEY: "key", COMPOSIO_METAADS_AUTH_CONFIG_ID: "ac_m" })).toEqual(["googleads", "ga4v2", "searchconsolev2", "googlebusiness"]);
+    expect(missingWith({ COMPOSIO_API_KEY: "key", COMPOSIO_GA4_AUTH_CONFIG_ID: "ac_ga" })).toEqual(["googleads", "metaads", "searchconsolev2", "googlebusiness"]);
     expect(missingWith(composio)).toEqual([]);
   });
 });

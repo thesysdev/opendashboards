@@ -5,6 +5,7 @@ import { CLICKHOUSE_DEFAULT_PORT, clickhouseConfigSchema, clickhousePasswordSche
 import { ga4ConfigSchema } from "@/lib/sources/ga4/catalog";
 import { ga4v2ConfigSchema } from "@/lib/sources/ga4v2/catalog";
 import { googleAdsConfigSchema } from "@/lib/sources/googleads/catalog";
+import { googleBusinessConfigSchema } from "@/lib/sources/googlebusiness/catalog";
 import { projectIdOfKey, serviceAccountKeySchema } from "@/lib/sources/google/credential";
 import { mcpConfigSchema, mcpKeySchema } from "@/lib/sources/mcp/catalog";
 import { metaAdsConfigSchema } from "@/lib/sources/metaads/catalog";
@@ -135,7 +136,7 @@ function signInOnlyForm(input: {
 }
 
 export const SOURCE_FORMS: Record<
-  "mysql" | "clickhouse" | "bigquery" | "ga4" | "searchconsole" | "googleads" | "metaads" | "ga4v2" | "searchconsolev2" | "mcp",
+  "mysql" | "clickhouse" | "bigquery" | "ga4" | "searchconsole" | "googleads" | "metaads" | "ga4v2" | "searchconsolev2" | "googlebusiness" | "mcp",
   FormSpec
 > = {
   mysql: {
@@ -305,6 +306,13 @@ GRANT SELECT ON your_db.* TO dashboards_reader;`,
     config: searchConsolev2ConfigSchema,
     fields: [SEARCH_CONSOLE_PROPERTY],
     keyInstead: "searchconsole",
+  }),
+  googlebusiness: signInOnlyForm({
+    label: "Google Business Profile",
+    description: "OpenDashboards reads your Business Profile's searches, calls, direction requests and reviews, read-only, to build dashboards. You sign in with Google.",
+    placeholder: "Google Business Profile",
+    server: "Google",
+    config: googleBusinessConfigSchema,
   }),
   mcp: {
     title: "Connect an MCP server",

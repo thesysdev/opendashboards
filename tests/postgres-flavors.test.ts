@@ -45,6 +45,7 @@ describe("SOURCE_OPTIONS", () => {
       ["metaads", "metaads", null],
       ["ga4v2", "ga4v2", null],
       ["searchconsolev2", "searchconsolev2", null],
+      ["googlebusiness", "googlebusiness", null],
       ["mcp", "mcp", null],
     ]);
   });

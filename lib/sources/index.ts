@@ -6,6 +6,7 @@ import { clickhouseSource } from "./clickhouse/source";
 import { ga4Source } from "./ga4/source";
 import { ga4v2Source } from "./ga4v2/source";
 import { googleAdsSource } from "./googleads/source";
+import { googleBusinessSource } from "./googlebusiness/source";
 import { mcpSource } from "./mcp/source";
 import { metaAdsSource } from "./metaads/source";
 import { mysqlSource } from "./mysql/source";
@@ -31,6 +32,7 @@ const SOURCES: Record<ConnectionType, ConnectionSource> = {
   metaads: metaAdsSource as unknown as ConnectionSource,
   ga4v2: ga4v2Source as unknown as ConnectionSource,
   searchconsolev2: searchConsolev2Source as unknown as ConnectionSource,
+  googlebusiness: googleBusinessSource as unknown as ConnectionSource,
   mcp: mcpSource as unknown as ConnectionSource,
 };
 
