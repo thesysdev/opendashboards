@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { config as appConfig } from "@/config";
 
-import { ComposioError, type ComposioDeps } from "../composio/client";
+import { ComposioError, isConfigured, type ComposioDeps } from "../composio/client";
 import { checkAccount, composioToError, readComposioCredential, releaseAccount } from "../composio/shared";
 import { composioSignIn } from "../composio/sign-in";
 import { GoogleApiError } from "../google/api";
@@ -92,6 +92,8 @@ export const searchConsoleSource: ConnectionSource<SearchConsoleConfig> = {
     await querySignedIn({ id: "", name: "", config, credential }, testQuery(), 1, signal ?? new AbortController().signal, searchConsoleDeps.composio);
     return [];
   },
+  // Added by signing in with Google: offered only where Composio is set up for it. Key connections already saved keep working.
+  available: () => isConfigured(SEARCH_CONSOLE_TOOLKIT, searchConsoleDeps.composio),
   signIn: composioSignIn(SEARCH_CONSOLE_TOOLKIT, () => searchConsoleDeps.composio),
   release: (credential) => releaseAccount(credential, searchConsoleDeps.composio),
   toError(error) {

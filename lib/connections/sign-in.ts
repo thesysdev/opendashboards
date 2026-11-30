@@ -60,7 +60,6 @@ export async function startNewSignIn(scope: Scope, input: unknown, deps: Deps = 
 
   const source = (deps.sources ?? sourceFor)(type);
   if (!source.signIn) return fail({ code: "validation", message: `${source.label} connects with a key, not by signing in.` });
-  if (source.signIn.available?.() === false) return notSetUp(source);
   // Marked as a sign-in whatever was sent: a source that also takes a key reads unmarked settings as a key connection.
   const config = connectionConfigSchema.safeParse({ ...settings, ...source.signIn.marker, type });
   if (!config.success) return fromValidation(config.error);
@@ -82,22 +81,16 @@ export async function startSignInTo(scope: Scope, input: unknown, deps: Deps = {
   const found = await (deps.service ?? getConnectionService()).forSignIn(scope.userId, parsed.data.connectionId);
   if (!found.ok) return found;
   const { id, orgId, name, config } = found.data;
-  const source = (deps.sources ?? sourceFor)(config.type);
-  const signIn = source.signIn;
+  const signIn = (deps.sources ?? sourceFor)(config.type).signIn;
   if (!signIn) {
     // MCP: its own sign-in, until it moves here.
     return config.type === "mcp" ? startMcpSignIn(scope, parsed.data) : notFound();
   }
-  if (signIn.available?.() === false) return notSetUp(source);
   // In the workspace that connection is in, whichever one the caller has open.
   return begin({ userId: scope.userId, orgId }, signIn, { connectionId: id, name, sharing: "personal", config, returnTo: parsed.data.returnTo }, deps);
 }
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-
-/** A source whose sign-in this deployment isn't set up for. */
-const notSetUp = (source: ConnectionSource) =>
-  fail({ code: "not_available", message: `Signing in to ${source.label} isn't set up on this OpenDashboards.` });
 
 const typeSchema = z.object({ type: z.enum(CONNECTION_TYPES) }).strict();
 
@@ -109,8 +102,7 @@ const typeSchema = z.object({ type: z.enum(CONNECTION_TYPES) }).strict();
 export async function personalSignIns(scope: Scope, input: unknown, deps: Deps = {}): Promise<Result<{ id: string; name: string; signedIn: boolean }[]>> {
   const parsed = typeSchema.safeParse(input);
   if (!parsed.success) return fromValidation(parsed.error);
-  const signIn = (deps.sources ?? sourceFor)(parsed.data.type).signIn;
-  if (!signIn || signIn.available?.() === false) return ok([]);
+  if (!(deps.sources ?? sourceFor)(parsed.data.type).signIn) return ok([]);
   return ok(await (deps.service ?? getConnectionService()).personalSignInConnections(scope, parsed.data.type));
 }
 

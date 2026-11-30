@@ -15,7 +15,7 @@ export function AddConnectionButton({
   source,
   secretMode,
 }: {
-  source: Pick<SourceOption, "type" | "flavor" | "signInOff">;
+  source: Pick<SourceOption, "type" | "flavor">;
   secretMode: SecretMode;
 }) {
   const [open, setOpen] = useState(false);
@@ -39,7 +39,7 @@ export function ConnectDialog({
   secretMode,
   onCreated,
 }: {
-  source: Pick<SourceOption, "type" | "flavor" | "signInOff">;
+  source: Pick<SourceOption, "type" | "flavor">;
   service?: McpServiceKey;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -50,5 +50,5 @@ export function ConnectDialog({
   if (source.type === "postgres") return <PostgresFormDialog {...dialog} flavor={source.flavor} />;
   if (source.type === "posthog") return <PostHogFormDialog {...dialog} />;
   // Keyed by preset, so switching between servers starts from a fresh form.
-  return <SourceFormDialog key={service ?? source.type} {...dialog} type={source.type} service={service} signInOff={source.signInOff} />;
+  return <SourceFormDialog key={service ?? source.type} {...dialog} type={source.type} service={service} />;
 }

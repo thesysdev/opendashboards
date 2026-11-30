@@ -34,8 +34,6 @@ type Props = {
   secretMode: SecretMode;
   /** With type "mcp": a known server from the catalog, whose endpoint is fixed. */
   service?: McpServiceKey;
-  /** Signing in to this source isn't set up on this deployment: a source that also takes a key offers only that. */
-  signInOff?: boolean;
 } & (
   | { mode: "create"; /** Called with the new connection's id once it's saved. */ onCreated?: (id: string) => void }
   | { mode: "replace"; connection: { id: string; name: string } }
@@ -44,13 +42,12 @@ type Props = {
 /** Adds a MySQL, ClickHouse or BigQuery connection, or replaces its password or key. */
 export function SourceFormDialog(props: Props) {
   const orgId = useWorkspaceId();
-  const { type, open, onOpenChange, secretMode, service, signInOff } = props;
+  const { type, open, onOpenChange, secretMode, service } = props;
   const replacing = props.mode === "replace";
   const spec = service && type === "mcp" && !replacing ? mcpPresetForm(MCP_SERVICES[service]) : SOURCE_FORMS[type];
   const allFields = replacing ? [spec.credential] : [...spec.fields, spec.credential];
-  // Signing in (the service's own page) or a key, as the source allows; only the key where signing in isn't set up here.
-  const oauth = signInOff ? undefined : spec.oauth;
-  const authOptions: readonly McpAuth[] = oauth && !replacing ? oauth.options : ["key"];
+  // MCP servers: sign in with OAuth (the server's own page), or an API key, as the server allows.
+  const authOptions: readonly McpAuth[] = spec.oauth && !replacing ? spec.oauth.options : ["key"];
   const [auth, setAuth] = useState<McpAuth>(authOptions[0]);
   const signingIn = auth === "oauth";
   // A sign-in's kind, fixed once added: everyone signs in themselves, or everyone runs as whoever signs in now.
@@ -336,12 +333,12 @@ export function SourceFormDialog(props: Props) {
                 ) : (
                   <div className="grid grid-cols-2 gap-3">{row.map(renderField)}</div>
                 )}
-                {oauth && !replacing && row.some((field) => field.name === oauth.after) && (
+                {spec.oauth && !replacing && row.some((field) => field.name === spec.oauth?.after) && (
                   <AuthChoice
                     labelId={id("auth")}
                     options={authOptions}
                     value={auth}
-                    server={oauth.server}
+                    server={spec.oauth.server}
                     onChange={(value) => {
                       setAuth(value);
                       setFieldErrors({});
@@ -349,8 +346,8 @@ export function SourceFormDialog(props: Props) {
                     }}
                   />
                 )}
-                {oauth && !replacing && signingIn && row.some((field) => field.name === oauth.after) && (
-                  <SharingChoice labelId={id("sharing")} value={sharing} server={oauth.server} onChange={setSharing} />
+                {spec.oauth && !replacing && signingIn && row.some((field) => field.name === spec.oauth?.after) && (
+                  <SharingChoice labelId={id("sharing")} value={sharing} server={spec.oauth.server} onChange={setSharing} />
                 )}
               </Fragment>
             ))}

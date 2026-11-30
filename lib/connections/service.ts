@@ -634,11 +634,7 @@ export function createConnectionService(deps: ConnectionServiceDeps) {
     /** The sources this deployment is set up to connect, in catalog order. */
     sourceOptions(): SourceOption[] {
       const available = availableSources();
-      return SOURCE_OPTIONS.filter((option) => available.includes(option.type)).map((option) => ({
-        ...option,
-        // A source that also takes a key, whose sign-in isn't set up here: the form offers only the key.
-        signInOff: deps.sources(option.type).signIn?.available?.() === false,
-      }));
+      return SOURCE_OPTIONS.filter((option) => available.includes(option.type));
     },
 
     /** Every demo dataset on offer, and whether the org has it installed. */

@@ -6,7 +6,7 @@ import { SignInRefused } from "../sign-in";
 import type { SourceSignIn } from "../types";
 
 import { COMPOSIO_SIGN_IN_MARKER } from "./catalog";
-import { createSignInLink, getAccount, isConfigured, type ComposioDeps, type ComposioToolkit } from "./client";
+import { createSignInLink, getAccount, type ComposioDeps, type ComposioToolkit } from "./client";
 import { composioHint, readComposioCredential, releaseAccount, writeComposioCredential } from "./shared";
 
 /**
@@ -35,7 +35,6 @@ export function composioSignIn<Config>(toolkit: ComposioToolkit, deps: () => Com
     discard: (pending) => releaseAccount(pending, deps()),
     marker: COMPOSIO_SIGN_IN_MARKER,
     hint: composioHint,
-    available: () => isConfigured(toolkit, deps()),
   };
 }
 

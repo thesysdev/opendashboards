@@ -3,10 +3,11 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { connectionKind } from "@/lib/connections/kind";
 import { createConnectionService } from "@/lib/connections/service";
-import { finishSignIn, personalSignIns, startNewSignIn } from "@/lib/connections/sign-in";
+import { finishSignIn, startNewSignIn } from "@/lib/connections/sign-in";
 import { createDatabase } from "@/lib/db";
 import { apps, connectionSignIns, dataConnections, pendingSignIns } from "@/lib/db/schema";
 import { plaintextSecretBox } from "@/lib/secrets/plaintext";
+import { availableSources } from "@/lib/sources/available";
 import { ComposioError, type ComposioDeps } from "@/lib/sources/composio/client";
 import { ga4ConfigSchema, type Ga4Config } from "@/lib/sources/ga4/catalog";
 import { ga4Deps, ga4Source } from "@/lib/sources/ga4/source";
@@ -183,6 +184,8 @@ describe("signing in to Google Analytics", () => {
     db,
     secrets: () => plaintextSecretBox,
     sources: (type) => (type === "searchconsole" ? searchConsoleSource : ga4Source) as unknown as ConnectionSource,
+    // As the app has it: a source is offered where this deployment is set up for it.
+    availableSources,
   });
   const deps = { service };
   const alice = workspaceOf("alice");
@@ -230,18 +233,19 @@ describe("signing in to Google Analytics", () => {
     expect(await db.select().from(dataConnections)).toEqual([]);
   });
 
-  it("isn't offered, and is refused, where Composio isn't set up for it: the key still is", async () => {
+  it("isn't offered, and can't be added, where Composio isn't set up for it", async () => {
     ga4Deps.composio = { ...composio.deps, authConfigId: "" };
     vi.stubEnv("COMPOSIO_GA4_AUTH_CONFIG_ID", "");
     try {
-      expect(service.sourceOptions().find((option) => option.type === "ga4")).toMatchObject({ type: "ga4", signInOff: true });
-      expect(await startNewSignIn(alice, { type: "ga4", name: "Website", propertyId: "424242" }, deps)).toMatchObject({ ok: false, error: { code: "not_available" } });
-      expect(await personalSignIns(alice, { type: "ga4" }, deps)).toEqual({ ok: true, data: [] });
-      expect(composio.calls).toEqual([]);
+      expect(service.sourceOptions().map((option) => option.type)).not.toContain("ga4");
+      // Refused before any Composio account is made.
+      expect(await startNewSignIn(alice, { type: "ga4", name: "Website", propertyId: "424242" }, deps)).toMatchObject({ ok: false, error: { code: "not_configured" } });
+      expect(await service.create(alice, { type: "ga4", name: "Website", propertyId: "424242", serviceAccountKey: "{}" })).toMatchObject({ ok: false, error: { code: "not_available" } });
+      expect(composio.calls.filter((call) => call.path.endsWith("/connected_accounts/link"))).toEqual([]);
     } finally {
       vi.unstubAllEnvs();
     }
     ga4Deps.composio = composio.deps;
-    expect(service.sourceOptions().find((option) => option.type === "ga4")).toMatchObject({ signInOff: false });
+    expect(service.sourceOptions().map((option) => option.type)).toContain("ga4");
   });
 });

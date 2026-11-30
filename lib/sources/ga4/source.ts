@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { config as appConfig } from "@/config";
 
-import { ComposioError, type ComposioDeps } from "../composio/client";
+import { ComposioError, isConfigured, type ComposioDeps } from "../composio/client";
 import { checkAccount, composioToError, readComposioCredential, releaseAccount } from "../composio/shared";
 import { composioSignIn } from "../composio/sign-in";
 import { GoogleApiError } from "../google/api";
@@ -105,6 +105,8 @@ export const ga4Source: ConnectionSource<Ga4Config> = {
     await runSignedInReport({ id: "", name: "", config, credential }, TEST_REPORT, 1, signal ?? new AbortController().signal, ga4Deps.composio);
     return [];
   },
+  // Added by signing in with Google: offered only where Composio is set up for it. Key connections already saved keep working.
+  available: () => isConfigured(GA4_TOOLKIT, ga4Deps.composio),
   signIn: composioSignIn(GA4_TOOLKIT, () => ga4Deps.composio),
   release: (credential) => releaseAccount(credential, ga4Deps.composio),
   toError(error) {

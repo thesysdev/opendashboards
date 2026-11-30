@@ -129,12 +129,6 @@ export interface SourceSignIn<Config> {
    * source's `credential.hint`. Needed when that one reads a key.
    */
   hint?(credential: string): string;
-  /**
-   * Whether this deployment is set up to sign in to the source. Optional:
-   * without it, it is. When it isn't, a source that also connects with a key
-   * offers only the key, and sign-ins to it are refused.
-   */
-  available?(): boolean;
 }
 
 /** Server: the catalog plus credential handling, checks, errors and tools. */

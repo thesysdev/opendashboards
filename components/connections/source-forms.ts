@@ -79,8 +79,8 @@ const SERVICE_ACCOUNT_KEY: FieldSpec = {
 
 /**
  * A Google source people add by signing in with Google (each person, or
- * shared). The service account key form is kept for a deployment whose
- * Google sign-in isn't set up (`signInOff`): there, the form shows it instead.
+ * shared). Its service account key stays for Replace key on connections
+ * already saved with one.
  */
 const GOOGLE_SIGN_IN = (after: string) => ({ after, options: ["oauth"] as const, server: "Google" });
 

@@ -31,8 +31,6 @@ export function ConnectorCatalog({
 }) {
   const [query, setQuery] = useState("");
   const offered = new Set(sources.map((source) => source.key));
-  // What this deployment says about each source (whether its sign-in is set up), over the catalog's static entry.
-  const asOffered = (source: Pick<SourceOption, "key" | "type" | "flavor">) => ({ ...source, signInOff: sources.find((option) => option.key === source.key)?.signInOff });
   // A known MCP server connects through the MCP source.
   const isOffered = (entry: CatalogEntry) => offered.has(entry.open.kind === "mcp" ? ANY_MCP_SERVER.key : entry.key);
   const shown = (entries: CatalogEntry[]) => entries.filter(isOffered);
@@ -108,7 +106,7 @@ export function ConnectorCatalog({
       {selected && (
         <ConnectDialog
           key={selected.key}
-          source={selected.open.kind === "source" ? asOffered(selected.open.source) : { type: "mcp", flavor: null }}
+          source={selected.open.kind === "source" ? selected.open.source : { type: "mcp", flavor: null }}
           service={selected.open.kind === "mcp" ? selected.open.service : undefined}
           open={open}
           onOpenChange={setOpen}

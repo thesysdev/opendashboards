@@ -15,7 +15,7 @@ export type CatalogEntry = {
   label: string;
   blurb: string;
   tile: string;
-  open: { kind: "source"; source: Pick<SourceOption, "key" | "type" | "flavor"> } | { kind: "mcp"; service: McpServiceKey };
+  open: { kind: "source"; source: Pick<SourceOption, "type" | "flavor"> } | { kind: "mcp"; service: McpServiceKey };
 };
 
 function source(key: string): CatalogEntry {

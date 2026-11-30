@@ -348,8 +348,8 @@ function DataStep({
       <SourceFormDialog {...dialog} type="mysql" open={adding?.type === "mysql"} />
       <SourceFormDialog {...dialog} type="clickhouse" open={adding?.type === "clickhouse"} />
       <SourceFormDialog {...dialog} type="bigquery" open={adding?.type === "bigquery"} />
-      <SourceFormDialog {...dialog} type="ga4" open={adding?.type === "ga4"} signInOff={adding?.signInOff} />
-      <SourceFormDialog {...dialog} type="searchconsole" open={adding?.type === "searchconsole"} signInOff={adding?.signInOff} />
+      <SourceFormDialog {...dialog} type="ga4" open={adding?.type === "ga4"} />
+      <SourceFormDialog {...dialog} type="searchconsole" open={adding?.type === "searchconsole"} />
       <SourceFormDialog {...dialog} type="googleads" open={adding?.type === "googleads"} />
       <SourceFormDialog {...dialog} type="metaads" open={adding?.type === "metaads"} />
       <SourceFormDialog {...dialog} type="mcp" open={adding?.type === "mcp"} />

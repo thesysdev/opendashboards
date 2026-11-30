@@ -74,9 +74,9 @@ export const secrets = {
   /** Verifies that webhook events came from Stripe. */
   stripeWebhookSecret: () => process.env.STRIPE_WEBHOOK_SECRET,
   /**
-   * Composio's project API key, for the sources that sign in through it. Unset:
-   * Google Ads and Meta Ads can't be connected, and Google Analytics and Search
-   * Console connect only with a service account key.
+   * Composio's project API key, for the sources that sign in through it
+   * (Google Ads, Meta Ads, Google Analytics, Search Console). Unset: those
+   * can't be added; connections already saved with a key keep working.
    */
   composioApiKey: () => process.env.COMPOSIO_API_KEY,
   /**
