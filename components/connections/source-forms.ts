@@ -49,11 +49,8 @@ export type FormSpec = {
   help?: { summary: string; intro: string; code?: string; steps?: string[] };
   /** What "plaintext" storage mode warns about. */
   secretNoun: string;
-  /**
-   * Signing in (the service's own page) and/or a key. The switch (when both) goes after this field.
-   * `choices`: the two ways' names, when the source has its own (a service account key, not an API key).
-   */
-  oauth?: { after: string; options: readonly McpAuth[]; server: string; choices?: Record<McpAuth, { title: string; who: string; note?: string }> };
+  /** Signing in (the service's own page) and/or a key. The switch (when both) goes after this field. */
+  oauth?: { after: string; options: readonly McpAuth[]; server: string };
   /**
    * The source's own checks for its settings and its credential: the same ones the
    * server runs, so the form can show every problem before sending anything.
@@ -81,23 +78,11 @@ const SERVICE_ACCOUNT_KEY: FieldSpec = {
 };
 
 /**
- * A Google source that connects either way: signing in with Google (each
- * person, or shared), or a service account's key. Signing in comes first:
- * there's nothing to set up in Google Cloud.
+ * A Google source people add by signing in with Google (each person, or
+ * shared). The service account key form is kept for a deployment whose
+ * Google sign-in isn't set up (`signInOff`): there, the form shows it instead.
  */
-const GOOGLE_SIGN_IN_OR_KEY = (after: string) => ({
-  after,
-  options: ["oauth", "key"] as const,
-  server: "Google",
-  choices: {
-    oauth: { title: "Sign in with Google", who: "With your Google account" },
-    key: {
-      title: "Service account key",
-      who: "Shared with your workspace",
-      note: "OpenDashboards reads as the service account. Anyone you share a dashboard with sees what it can see.",
-    },
-  },
-});
+const GOOGLE_SIGN_IN = (after: string) => ({ after, options: ["oauth"] as const, server: "Google" });
 
 const CREATE_SERVICE_ACCOUNT = [
   "In the Google Cloud console: IAM & Admin → Service accounts → Create service account, e.g. dashboards-reader. It needs no project roles.",
@@ -242,7 +227,7 @@ GRANT SELECT ON your_db.* TO dashboards_reader;`,
       ],
     },
     secretNoun: "keys",
-    oauth: GOOGLE_SIGN_IN_OR_KEY("propertyId"),
+    oauth: GOOGLE_SIGN_IN("propertyId"),
     schemas: { config: ga4ConfigSchema, credential: serviceAccountKeySchema },
   },
   searchconsole: {
@@ -271,7 +256,7 @@ GRANT SELECT ON your_db.* TO dashboards_reader;`,
       ],
     },
     secretNoun: "keys",
-    oauth: GOOGLE_SIGN_IN_OR_KEY("siteUrl"),
+    oauth: GOOGLE_SIGN_IN("siteUrl"),
     schemas: { config: searchConsoleConfigSchema, credential: serviceAccountKeySchema },
   },
   googleads: signInOnlyForm({

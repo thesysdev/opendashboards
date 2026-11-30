@@ -340,7 +340,6 @@ export function SourceFormDialog(props: Props) {
                   <AuthChoice
                     labelId={id("auth")}
                     options={authOptions}
-                    choices={oauth.choices}
                     value={auth}
                     server={oauth.server}
                     onChange={(value) => {
@@ -495,7 +494,7 @@ function ExistingSignIns({ connections, disabled, onSignIn }: { connections: Per
   );
 }
 
-const AUTH_CHOICES: Record<McpAuth, { title: string; who: string; note?: string }> = {
+const AUTH_CHOICES: Record<McpAuth, { title: string; who: string }> = {
   oauth: { title: "Sign in", who: "With an account on the server" },
   key: { title: "API key", who: "Shared with your workspace" },
 };
@@ -552,22 +551,20 @@ function SharingChoice({
 function AuthChoice({
   labelId,
   options,
-  choices = AUTH_CHOICES,
   value,
   server,
   onChange,
 }: {
   labelId: string;
   options: readonly McpAuth[];
-  /** The two ways' names, and what to say under them, when the source has its own. */
-  choices?: Record<McpAuth, { title: string; who: string; note?: string }>;
   value: McpAuth;
   server: string;
   onChange: (value: McpAuth) => void;
 }) {
   const note =
-    choices[value].note ??
-    (value === "oauth" ? `You sign in on ${server}'s own page.` : "Sent with every request. Anyone you share a dashboard with sees what this key can see.");
+    value === "oauth"
+      ? `You sign in on ${server}'s own page.`
+      : "Sent with every request. Anyone you share a dashboard with sees what this key can see.";
   return (
     <Field>
       {options.length > 1 && <FieldLabel id={labelId}>Connect with</FieldLabel>}
@@ -584,8 +581,8 @@ function AuthChoice({
         >
           {options.map((option) => (
             <ToggleGroupItem key={option} value={option} className="h-auto flex-1 flex-col gap-0 py-2">
-              <span className="text-sm font-medium">{choices[option].title}</span>
-              <span className="text-xs font-normal text-muted-foreground">{choices[option].who}</span>
+              <span className="text-sm font-medium">{AUTH_CHOICES[option].title}</span>
+              <span className="text-xs font-normal text-muted-foreground">{AUTH_CHOICES[option].who}</span>
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
