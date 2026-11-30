@@ -40,7 +40,8 @@ describe("SOURCE_OPTIONS", () => {
       ["mysql", "mysql", null],
       ["clickhouse", "clickhouse", null],
       ["bigquery", "bigquery", null],
-      // Google Analytics and Search Console are offered as v2 (signed in); the legacy key sources only from their forms.
+      ["ga4", "ga4", null],
+      ["searchconsole", "searchconsole", null],
       ["googleads", "googleads", null],
       ["metaads", "metaads", null],
       ["ga4v2", "ga4v2", null],

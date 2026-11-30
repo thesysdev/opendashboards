@@ -5,7 +5,7 @@ import { useState } from "react";
 
 import { Input } from "@/components/ui/input";
 import type { SourceOption } from "@/lib/sources/catalog";
-import { ANY_MCP_SERVER, CATALOG_CATEGORIES, POPULAR, searchCatalog, type CatalogEntry } from "@/lib/sources/directory";
+import { ANY_MCP_SERVER, CATALOG_CATEGORIES, LEGACY_CONNECTORS, POPULAR, searchCatalog, type CatalogEntry } from "@/lib/sources/directory";
 
 import { LimitPrompt, useAtLimit, useViewOnly } from "@/components/billing/workspace-plan";
 
@@ -87,6 +87,7 @@ export function ConnectorCatalog({
           {CATALOG_CATEGORIES.map((category) => (
             <Group key={category.key} label={category.label} entries={shown(category.entries)} onPick={pick} disabled={paused} />
           ))}
+          <Legacy entries={shown(LEGACY_CONNECTORS.entries)} onPick={pick} disabled={paused} />
         </>
       )}
 
@@ -117,20 +118,38 @@ export function ConnectorCatalog({
   );
 }
 
-function Group({
-  label,
-  entries,
-  onPick,
-  disabled,
-}: {
-  label: string;
+type EntriesProps = {
   entries: CatalogEntry[];
   onPick: (entry: CatalogEntry) => void;
   disabled: boolean;
-}) {
+};
+
+function Group({ label, ...entries }: { label: string } & EntriesProps) {
   return (
     <section className="mb-7">
       <h3 className="mb-2.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">{label}</h3>
+      <EntryGrid {...entries} />
+    </section>
+  );
+}
+
+/** The legacy connectors, collapsed until opened: kept for connections already made with them. */
+function Legacy(props: EntriesProps) {
+  if (props.entries.length === 0) return null;
+  return (
+    <details className="group mb-7">
+      <summary className="mb-2.5 cursor-pointer text-xs font-medium tracking-wide text-muted-foreground uppercase select-none">
+        {LEGACY_CONNECTORS.label}
+      </summary>
+      <p className="mb-2.5 text-xs text-muted-foreground">{LEGACY_CONNECTORS.description}</p>
+      <EntryGrid {...props} />
+    </details>
+  );
+}
+
+function EntryGrid({ entries, onPick, disabled }: EntriesProps) {
+  return (
+    <>
       {/* Fixed-width cards: a short row stays short instead of stretching. */}
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))] gap-2.5">
         {entries.map((entry) => (
@@ -150,6 +169,6 @@ function Group({
           </li>
         ))}
       </ul>
-    </section>
+    </>
   );
 }

@@ -34,8 +34,6 @@ type Props = {
   secretMode: SecretMode;
   /** With type "mcp": a known server from the catalog, whose endpoint is fixed. */
   service?: McpServiceKey;
-  /** A sign-in whose legacy source takes a key (spec.keyInstead): opens that form instead. */
-  onUseKey?: () => void;
 } & (
   | { mode: "create"; /** Called with the new connection's id once it's saved. */ onCreated?: (id: string) => void }
   | { mode: "replace"; connection: { id: string; name: string } }
@@ -122,8 +120,13 @@ export function SourceFormDialog(props: Props) {
   /** The new connection to sign in for: its source and name, and for an MCP server, which one (a known one, or by its URL). */
   function signInRequest() {
     const connection = { orgId, type, name: values.name ?? "", sharing };
-    // The source's own settings the form asked for (a GA4 property, say): the sign-in only adds who signs in.
-    if (type !== "mcp") return { ...Object.fromEntries(fields.filter((field) => field.name !== "name").map((field) => [field.name, values[field.name] ?? ""])), ...connection };
+    if (type !== "mcp") {
+      // The source's own settings the form asked for, such as a GA4 property: the sign-in only adds who signs in.
+      const settings = Object.fromEntries(
+        fields.filter((field) => field.name !== "name").map((field) => [field.name, values[field.name] ?? ""]),
+      );
+      return { ...settings, ...connection };
+    }
     return service ? { ...connection, service } : { ...connection, url: values.url ?? "" };
   }
 
@@ -387,11 +390,6 @@ export function SourceFormDialog(props: Props) {
               <p role="alert" className="text-sm text-destructive">
                 {formError}
               </p>
-            )}
-            {!replacing && spec.keyInstead && props.onUseKey && (
-              <Button type="button" variant="link" className="h-auto self-start p-0 text-xs text-muted-foreground" onClick={props.onUseKey} disabled={pending}>
-                Use a service account key instead
-              </Button>
             )}
           </FieldGroup>
 

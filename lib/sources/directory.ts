@@ -45,6 +45,18 @@ export const CATALOG_CATEGORIES: { key: string; label: string; entries: CatalogE
   { key: "engineering", label: "Engineering", entries: [mcp("linear"), mcp("jira"), mcp("github"), mcp("sentry")] },
 ];
 
+/**
+ * Sources kept for the connections already made with them, listed apart
+ * (collapsed) and never in Popular or search: Google Analytics and Search
+ * Console with a service account key. New connections sign in with Google.
+ */
+export const LEGACY_CONNECTORS: { key: string; label: string; description: string; entries: CatalogEntry[] } = {
+  key: "legacy",
+  label: "Legacy connectors",
+  description: "These connect with a Google Cloud service account key. New connections sign in with Google instead.",
+  entries: [source("ga4"), source("searchconsole")],
+};
+
 const ALL = CATALOG_CATEGORIES.flatMap((category) => category.entries);
 
 export const POPULAR_KEYS = ["postgres", "posthog", "ga4v2", "searchconsolev2", "mcp:stripe", "mcp:linear"];

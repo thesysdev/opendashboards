@@ -54,8 +54,6 @@ export type FormSpec = {
   secretNoun: string;
   /** MCP servers: signing in with OAuth and/or an API key. The switch (when both) goes after this field. */
   oauth?: { after: string; options: readonly McpAuth[]; server: string };
-  /** A sign-in whose legacy source takes a key: the form a "Use a service account key instead" link opens. */
-  keyInstead?: "ga4" | "searchconsole";
   /**
    * The source's own checks for its settings and its credential: the same ones the
    * server runs, so the form can show every problem before sending anything.
@@ -117,7 +115,6 @@ function signInOnlyForm(input: {
   config: z.ZodType;
   /** What the source reads, asked for before signing in (a GA4 property, say). */
   fields?: FieldSpec[];
-  keyInstead?: FormSpec["keyInstead"];
 }): FormSpec {
   const fields: FieldSpec[] = [{ name: "name", label: "Name", kind: "text", placeholder: input.placeholder, initial: input.label }, ...(input.fields ?? [])];
   return {
@@ -130,7 +127,6 @@ function signInOnlyForm(input: {
     replaceAction: "Sign in",
     secretNoun: "sign-ins",
     oauth: { after: fields[fields.length - 1].name, options: ["oauth"], server: input.server },
-    keyInstead: input.keyInstead,
     schemas: { config: input.config, credential: z.string() },
   };
 }
@@ -296,7 +292,6 @@ GRANT SELECT ON your_db.* TO dashboards_reader;`,
     server: "Google",
     config: ga4v2ConfigSchema,
     fields: [GA4_PROPERTY],
-    keyInstead: "ga4",
   }),
   searchconsolev2: signInOnlyForm({
     label: "Search Console",
@@ -305,7 +300,6 @@ GRANT SELECT ON your_db.* TO dashboards_reader;`,
     server: "Google",
     config: searchConsolev2ConfigSchema,
     fields: [SEARCH_CONSOLE_PROPERTY],
-    keyInstead: "searchconsole",
   }),
   googlebusiness: signInOnlyForm({
     label: "Google Business Profile",

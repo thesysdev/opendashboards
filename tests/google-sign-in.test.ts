@@ -9,6 +9,7 @@ import { apps, connectionSignIns, dataConnections, pendingSignIns } from "@/lib/
 import { plaintextSecretBox } from "@/lib/secrets/plaintext";
 import { availableSources } from "@/lib/sources/available";
 import { SOURCE_OPTIONS } from "@/lib/sources/catalog";
+import { CATALOG_CATEGORIES, LEGACY_CONNECTORS, POPULAR, searchCatalog } from "@/lib/sources/directory";
 import { ComposioError, type ComposioDeps } from "@/lib/sources/composio/client";
 import type { Ga4v2Config } from "@/lib/sources/ga4v2/catalog";
 import { ga4v2Deps, ga4v2Source } from "@/lib/sources/ga4v2/source";
@@ -54,12 +55,17 @@ const tool = <Config extends Record<string, unknown>>(source: ConnectionSource<C
 const ok = (data: unknown) => ({ body: { successful: true, error: null, data } });
 
 describe("the legacy sources", () => {
-  it("aren't offered on their own: v2 is, and its form links to theirs", () => {
-    const offered = SOURCE_OPTIONS.map((option) => option.type);
-    expect(offered).toEqual(expect.arrayContaining(["ga4v2", "searchconsolev2"]));
-    expect(offered).not.toContain("ga4");
-    expect(offered).not.toContain("searchconsole");
-    // Still available, so a key connection can be added from that link, and the ones saved keep working.
+  it("are marked legacy and listed only under Legacy connectors, and can still be added", () => {
+    const legacy = SOURCE_OPTIONS.filter((option) => option.legacy).map((option) => option.type);
+    expect(legacy).toEqual(["ga4", "searchconsole"]);
+    expect(LEGACY_CONNECTORS.entries.map((entry) => entry.key)).toEqual(["ga4", "searchconsole"]);
+    // Not in the main categories, Popular or search: only in their own collapsed section.
+    const main = [...CATALOG_CATEGORIES.flatMap((category) => category.entries), ...POPULAR].map((entry) => entry.key);
+    expect(main).toEqual(expect.arrayContaining(["ga4v2", "searchconsolev2"]));
+    expect(main).not.toContain("ga4");
+    expect(main).not.toContain("searchconsole");
+    expect(searchCatalog("google analytics").map((entry) => entry.key)).toEqual(["ga4v2"]);
+    // Still available, so a key connection can be added there, and the ones saved keep working.
     expect(availableSources()).toEqual(expect.arrayContaining(["ga4", "searchconsole"]));
   });
 
