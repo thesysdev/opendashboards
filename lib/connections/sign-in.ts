@@ -14,7 +14,6 @@ import type { ConnectionSource, SourceSignIn } from "@/lib/sources/types";
 
 import { getConnectionService } from ".";
 import { fail, fromCheckError, fromValidation, internalError, notFound, ok, type Result } from "./errors";
-import { isSignIn } from "./kind";
 import { startMcpSignIn } from "./mcp-sign-in";
 import { connectionNameSchema, RETURN_PATH } from "./schemas";
 import type { ConnectionService } from "./service";
@@ -60,10 +59,8 @@ export async function startNewSignIn(scope: Scope, input: unknown, deps: Deps = 
 
   const source = (deps.sources ?? sourceFor)(type);
   if (!source.signIn) return fail({ code: "validation", message: `${source.label} connects with a key, not by signing in.` });
-  // Marked as a sign-in whatever was sent: a source that also takes a key reads unmarked settings as a key connection.
-  const config = connectionConfigSchema.safeParse({ ...settings, ...source.signIn.marker, type });
+  const config = connectionConfigSchema.safeParse({ ...settings, type });
   if (!config.success) return fromValidation(config.error);
-  if (!isSignIn(config.data)) return internalError();
   // Another personal one is added under a name of its own: two alike can't be told apart in dashboards or by the agent.
   if (sharingOf === "personal") {
     const existing = await (deps.service ?? getConnectionService()).personalSignInConnections(scope, type);

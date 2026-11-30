@@ -3,12 +3,14 @@ import { z } from "zod";
 import { bigqueryCatalog, bigqueryConfigSchema } from "./bigquery/catalog";
 import { clickhouseCatalog, clickhouseConfigSchema } from "./clickhouse/catalog";
 import { ga4Catalog, ga4ConfigSchema } from "./ga4/catalog";
+import { ga4v2Catalog, ga4v2ConfigSchema } from "./ga4v2/catalog";
 import { googleAdsCatalog, googleAdsConfigSchema } from "./googleads/catalog";
 import { mcpCatalog, mcpStoredConfigSchema } from "./mcp/catalog";
 import { metaAdsCatalog, metaAdsConfigSchema } from "./metaads/catalog";
 import { mysqlCatalog, mysqlConfigSchema } from "./mysql/catalog";
 import { posthogCatalog, posthogConfigSchema } from "./posthog/catalog";
 import { searchConsoleCatalog, searchConsoleConfigSchema } from "./searchconsole/catalog";
+import { searchConsolev2Catalog, searchConsolev2ConfigSchema } from "./searchconsolev2/catalog";
 import { POSTGRES_FLAVOR_KEYS, POSTGRES_FLAVORS, postgresCatalog, postgresConfigSchema, type PostgresFlavor } from "./postgres/catalog";
 import type { SourceCatalog, SourceDescription } from "./types";
 
@@ -16,9 +18,9 @@ import type { SourceCatalog, SourceDescription } from "./types";
  * Every source's client-safe catalog. Adding a source: add it here and in
  * ./index.ts, and to the connection_type enum in lib/db/schema.ts.
  */
-export const CATALOGS = [posthogCatalog, postgresCatalog, mysqlCatalog, clickhouseCatalog, bigqueryCatalog, ga4Catalog, searchConsoleCatalog, googleAdsCatalog, metaAdsCatalog, mcpCatalog] as const;
+export const CATALOGS = [posthogCatalog, postgresCatalog, mysqlCatalog, clickhouseCatalog, bigqueryCatalog, ga4Catalog, searchConsoleCatalog, googleAdsCatalog, metaAdsCatalog, ga4v2Catalog, searchConsolev2Catalog, mcpCatalog] as const;
 
-export const CONNECTION_TYPES = ["posthog", "postgres", "mysql", "clickhouse", "bigquery", "ga4", "searchconsole", "googleads", "metaads", "mcp"] as const satisfies readonly (typeof CATALOGS)[number]["type"][];
+export const CONNECTION_TYPES = ["posthog", "postgres", "mysql", "clickhouse", "bigquery", "ga4", "searchconsole", "googleads", "metaads", "ga4v2", "searchconsolev2", "mcp"] as const satisfies readonly (typeof CATALOGS)[number]["type"][];
 export type ConnectionType = (typeof CONNECTION_TYPES)[number];
 
 /** A stored config: the source's settings, tagged with its type. */
@@ -32,6 +34,8 @@ export const connectionConfigSchema = z.discriminatedUnion("type", [
   searchConsoleConfigSchema.extend({ type: z.literal("searchconsole") }),
   googleAdsConfigSchema.extend({ type: z.literal("googleads") }),
   metaAdsConfigSchema.extend({ type: z.literal("metaads") }),
+  ga4v2ConfigSchema.extend({ type: z.literal("ga4v2") }),
+  searchConsolev2ConfigSchema.extend({ type: z.literal("searchconsolev2") }),
   mcpStoredConfigSchema.extend({ type: z.literal("mcp") }),
 ]);
 
@@ -61,7 +65,14 @@ export type SourceOption = {
   tile: string;
 };
 
-export const SOURCE_OPTIONS: SourceOption[] = CATALOGS.flatMap(({ type, label, blurb, tile }): SourceOption[] => [
+/**
+ * Legacy sources: their connections keep working, but they aren't offered
+ * on their own. Each is added only from its v2's form ("Use a service account
+ * key instead"), which signs in with Google instead of taking a key.
+ */
+export const LEGACY_TYPES: readonly ConnectionType[] = ["ga4", "searchconsole"];
+
+export const SOURCE_OPTIONS: SourceOption[] = CATALOGS.filter(({ type }) => !LEGACY_TYPES.includes(type)).flatMap(({ type, label, blurb, tile }): SourceOption[] => [
   { key: type, type, flavor: null, label, blurb, tile },
   // Postgres-compatible services sit right after Postgres.
   ...(type === "postgres"

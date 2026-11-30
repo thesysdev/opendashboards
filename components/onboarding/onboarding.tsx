@@ -8,6 +8,7 @@ import { installDemoAction } from "@/app/(app)/connections/actions";
 import { PromptBox } from "@/components/apps/prompt-box";
 import { PostHogFormDialog, type SecretMode } from "@/components/connections/connection-form-dialog";
 import { PostgresFormDialog } from "@/components/connections/postgres-form-dialog";
+import { ConnectDialog } from "@/components/connections/add-connection-button";
 import { SourceFormDialog } from "@/components/connections/source-form-dialog";
 import { SourceTile } from "@/components/connections/source-tile";
 import { Button } from "@/components/ui/button";
@@ -348,10 +349,17 @@ function DataStep({
       <SourceFormDialog {...dialog} type="mysql" open={adding?.type === "mysql"} />
       <SourceFormDialog {...dialog} type="clickhouse" open={adding?.type === "clickhouse"} />
       <SourceFormDialog {...dialog} type="bigquery" open={adding?.type === "bigquery"} />
-      <SourceFormDialog {...dialog} type="ga4" open={adding?.type === "ga4"} />
-      <SourceFormDialog {...dialog} type="searchconsole" open={adding?.type === "searchconsole"} />
       <SourceFormDialog {...dialog} type="googleads" open={adding?.type === "googleads"} />
       <SourceFormDialog {...dialog} type="metaads" open={adding?.type === "metaads"} />
+      {/* Through ConnectDialog: it can switch to the legacy key form. */}
+      <ConnectDialog source={{ type: "ga4v2", flavor: null }} open={adding?.type === "ga4v2"} onOpenChange={dialog.onOpenChange} secretMode={secretMode} onCreated={onPickOnly} />
+      <ConnectDialog
+        source={{ type: "searchconsolev2", flavor: null }}
+        open={adding?.type === "searchconsolev2"}
+        onOpenChange={dialog.onOpenChange}
+        secretMode={secretMode}
+        onCreated={onPickOnly}
+      />
       <SourceFormDialog {...dialog} type="mcp" open={adding?.type === "mcp"} />
       {/* Keyed by flavor so each opens with its own defaults. */}
       <PostgresFormDialog

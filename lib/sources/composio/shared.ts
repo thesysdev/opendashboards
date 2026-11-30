@@ -30,22 +30,19 @@ export function writeComposioCredential(account: ComposioAccountRef): string {
   return JSON.stringify(storedSchema.parse(account));
 }
 
-/** What the UI shows for a Composio sign-in: which account, shortened. */
-export function composioHint(credential: string): string {
-  const { connectedAccountId } = readComposioCredential(credential);
-  return `Composio ${connectedAccountId.slice(0, 5)}…${connectedAccountId.slice(-4)}`;
-}
-
 /**
- * The credential part of a source that only signs in through Composio.
- * There's nothing to paste, so the form's credential check always refuses.
+ * The credential part of a Composio source. There's nothing to paste: these
+ * connect only by signing in, so the form's credential check always refuses.
  */
 export function composioCredential(label: string, purpose: string): ConnectionSource<ComposioSignInConfig>["credential"] {
   return {
     field: "signIn",
     schema: z.string().refine(() => false, `${label} connects by signing in, not with a key.`),
     purpose,
-    hint: composioHint,
+    hint: (credential) => {
+      const { connectedAccountId } = readComposioCredential(credential);
+      return `Composio ${connectedAccountId.slice(0, 5)}…${connectedAccountId.slice(-4)}`;
+    },
   };
 }
 

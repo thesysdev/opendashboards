@@ -34,6 +34,8 @@ type Props = {
   secretMode: SecretMode;
   /** With type "mcp": a known server from the catalog, whose endpoint is fixed. */
   service?: McpServiceKey;
+  /** A sign-in whose legacy source takes a key (spec.keyInstead): opens that form instead. */
+  onUseKey?: () => void;
 } & (
   | { mode: "create"; /** Called with the new connection's id once it's saved. */ onCreated?: (id: string) => void }
   | { mode: "replace"; connection: { id: string; name: string } }
@@ -352,8 +354,7 @@ export function SourceFormDialog(props: Props) {
               </Fragment>
             ))}
 
-            {/* How to set up a key: nothing to set up when signing in. */}
-            {!replacing && !signingIn && spec.help && (
+            {!replacing && spec.help && (
               <details className="group rounded-lg border px-3 py-2 text-sm">
                 <summary className="cursor-pointer text-muted-foreground select-none group-open:mb-2">{spec.help.summary}</summary>
                 <p className="mb-2 text-xs text-muted-foreground">{spec.help.intro}</p>
@@ -386,6 +387,11 @@ export function SourceFormDialog(props: Props) {
               <p role="alert" className="text-sm text-destructive">
                 {formError}
               </p>
+            )}
+            {!replacing && spec.keyInstead && props.onUseKey && (
+              <Button type="button" variant="link" className="h-auto self-start p-0 text-xs text-muted-foreground" onClick={props.onUseKey} disabled={pending}>
+                Use a service account key instead
+              </Button>
             )}
           </FieldGroup>
 

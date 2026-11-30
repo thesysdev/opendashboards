@@ -4,13 +4,14 @@ import { isRecord, type ComposioDeps } from "../composio/client";
 import { runAs } from "../composio/shared";
 import type { OpenConnection, QueryResult } from "../types";
 
-import type { Ga4Config } from "./catalog";
-import { reportBody, toFieldsResult, toReportResult, type FieldOptions, type Ga4Report, type MetadataResponse, type ReportResponse } from "./client";
+import { reportBody, toFieldsResult, toReportResult, type FieldOptions, type Ga4Report, type MetadataResponse, type ReportResponse } from "../ga4/client";
+
+import type { Ga4v2Config } from "./catalog";
 
 /**
- * Google Analytics 4 for a connection signed in with Google, through
- * Composio's Google Analytics toolkit. The same reports as with a key: the
- * request is built and the response read by ./client.ts; only who sends it
+ * Google Analytics 4 signed in with Google, through Composio's Google
+ * Analytics toolkit. The same reports as the legacy source's key: the request
+ * is built and the response read by ../ga4/client.ts; only who sends it
  * differs. Read-only: only these two tools are ever called (each tagged
  * readOnlyHint by Composio), and Composio's auth config should grant only
  * analytics.readonly, so Google itself refuses any change.
@@ -28,7 +29,7 @@ const asResponse = <T>(data: unknown): T => (isRecord(data) ? data : {}) as T;
 
 /** Runs one report as the connection's sign-in and returns at most `maxRows` rows. */
 export async function runSignedInReport(
-  connection: OpenConnection<Ga4Config>,
+  connection: OpenConnection<Ga4v2Config>,
   report: Ga4Report,
   maxRows: number,
   signal: AbortSignal,
@@ -51,7 +52,7 @@ export async function runSignedInReport(
 
 /** The property's dimensions and metrics, as the connection's sign-in. */
 export async function listSignedInFields(
-  connection: OpenConnection<Ga4Config>,
+  connection: OpenConnection<Ga4v2Config>,
   options: FieldOptions,
   signal: AbortSignal,
   deps?: ComposioDeps,

@@ -117,18 +117,6 @@ export interface SourceSignIn<Config> {
    * elsewhere (e.g. an account made for it). Optional, best effort, like `release`.
    */
   discard?(pending: string): Promise<void>;
-  /**
-   * What a connection added this way carries in its settings to say it signs
-   * in (an `oauth` marker), merged over the settings it's added with. Needed
-   * by a source that also connects with a key: without it, its settings read
-   * as a key connection.
-   */
-  marker?: Record<string, unknown>;
-  /**
-   * What the UI shows for a signed-in credential. Optional: without it, the
-   * source's `credential.hint`. Needed when that one reads a key.
-   */
-  hint?(credential: string): string;
 }
 
 /** Server: the catalog plus credential handling, checks, errors and tools. */

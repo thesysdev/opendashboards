@@ -1,16 +1,10 @@
 import { z } from "zod";
 
-import { composioSignInMarkerSchema } from "../composio/catalog";
 import type { SourceCatalog } from "../types";
 
 /**
  * Which Search Console property a connection reads. Safe for the browser:
- * the credential (a service account key, or a sign-in) is never here.
- *
- * Connects either way: with a service account's key, or by signing in with
- * Google through Composio, marked by `oauth`. Only the sign-in sets it, when
- * the connection is added (lib/connections/sign-in.ts), and a key connection
- * never has it.
+ * the service account key is the credential, never here.
  *
  * Properties come in two kinds, written the way Search Console's API names them:
  * - Domain: "sc-domain:example.com" (every subdomain and protocol).
@@ -52,7 +46,6 @@ export const searchConsoleConfigSchema = z
         }
         return site;
       }),
-    oauth: composioSignInMarkerSchema.optional(),
   })
   .strict();
 
@@ -67,7 +60,7 @@ export const searchConsoleCatalog: SourceCatalog<SearchConsoleConfig, "searchcon
   describe: (config) => ({
     source: "Search Console",
     shortSource: "Search Console",
-    detail: `${config.siteUrl.replace(/^sc-domain:/, "Domain · ")}${config.oauth ? " · Signed in with Google" : ""}`,
+    detail: config.siteUrl.replace(/^sc-domain:/, "Domain · "),
     tile: "SC",
   }),
 };

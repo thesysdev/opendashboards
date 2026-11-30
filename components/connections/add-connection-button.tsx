@@ -10,6 +10,7 @@ import type { McpServiceKey } from "@/lib/sources/mcp/services";
 import { PostHogFormDialog, type SecretMode } from "./connection-form-dialog";
 import { PostgresFormDialog } from "./postgres-form-dialog";
 import { SourceFormDialog } from "./source-form-dialog";
+import { SOURCE_FORMS } from "./source-forms";
 
 export function AddConnectionButton({
   source,
@@ -46,9 +47,17 @@ export function ConnectDialog({
   secretMode: SecretMode;
   onCreated?: (id: string) => void;
 }) {
-  const dialog = { mode: "create" as const, open, onOpenChange, secretMode, onCreated };
+  // A sign-in whose legacy source takes a key can switch to that source's form: until closed.
+  const [keyInstead, setKeyInstead] = useState(false);
+  const close = (next: boolean) => {
+    onOpenChange(next);
+    if (!next) setKeyInstead(false);
+  };
+  const dialog = { mode: "create" as const, open, onOpenChange: close, secretMode, onCreated };
   if (source.type === "postgres") return <PostgresFormDialog {...dialog} flavor={source.flavor} />;
   if (source.type === "posthog") return <PostHogFormDialog {...dialog} />;
+  const legacy = keyInstead ? SOURCE_FORMS[source.type].keyInstead : undefined;
+  if (legacy) return <SourceFormDialog key={legacy} {...dialog} type={legacy} />;
   // Keyed by preset, so switching between servers starts from a fresh form.
-  return <SourceFormDialog key={service ?? source.type} {...dialog} type={source.type} service={service} />;
+  return <SourceFormDialog key={service ?? source.type} {...dialog} type={source.type} service={service} onUseKey={() => setKeyInstead(true)} />;
 }

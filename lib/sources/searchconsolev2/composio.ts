@@ -4,13 +4,15 @@ import { isRecord, type ComposioDeps } from "../composio/client";
 import { runAs } from "../composio/shared";
 import type { OpenConnection, QueryResult } from "../types";
 
-import type { SearchConsoleConfig } from "./catalog";
-import { analyticsRequest, toAnalyticsResult, type SearchAnalyticsQuery, type SearchAnalyticsResponse } from "./client";
+import { analyticsRequest, toAnalyticsResult, type SearchAnalyticsQuery, type SearchAnalyticsResponse } from "../searchconsole/client";
+
+import type { SearchConsolev2Config } from "./catalog";
 
 /**
- * Search Console for a connection signed in with Google, through Composio's
- * Google Search Console toolkit. The same queries as with a key: the request
- * is built and the response read by ./client.ts; only who sends it differs.
+ * Search Console signed in with Google, through Composio's Google Search
+ * Console toolkit. The same queries as the legacy source's key: the request is
+ * built and the response read by ../searchconsole/client.ts; only who sends it
+ * differs.
  * Read-only: only this tool is ever called (tagged readOnlyHint by Composio),
  * and Composio's auth config should grant only webmasters.readonly, so Google
  * itself refuses any change.
@@ -22,7 +24,7 @@ const QUERY_TOOL = "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY";
 
 /** Runs one Search Analytics query as the connection's sign-in and returns at most `maxRows` rows. */
 export async function querySignedIn(
-  connection: OpenConnection<SearchConsoleConfig>,
+  connection: OpenConnection<SearchConsolev2Config>,
   query: SearchAnalyticsQuery,
   maxRows: number,
   signal: AbortSignal,

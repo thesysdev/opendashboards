@@ -39,7 +39,7 @@ export const CATALOG_CATEGORIES: { key: string; label: string; entries: CatalogE
     entries: [source("postgres"), source("supabase"), source("neon"), source("mysql"), source("clickhouse"), source("bigquery")],
   },
   { key: "product", label: "Product analytics", entries: [source("posthog"), mcp("amplitude"), mcp("mixpanel")] },
-  { key: "marketing", label: "Web, SEO and marketing", entries: [source("ga4"), source("searchconsole"), source("googleads"), source("metaads")] },
+  { key: "marketing", label: "Web, SEO and marketing", entries: [source("ga4v2"), source("searchconsolev2"), source("googleads"), source("metaads")] },
   { key: "revenue", label: "Sales and revenue", entries: [mcp("stripe"), mcp("attio")] },
   { key: "support", label: "Support", entries: [mcp("intercom")] },
   { key: "engineering", label: "Engineering", entries: [mcp("linear"), mcp("jira"), mcp("github"), mcp("sentry")] },
@@ -47,7 +47,7 @@ export const CATALOG_CATEGORIES: { key: string; label: string; entries: CatalogE
 
 const ALL = CATALOG_CATEGORIES.flatMap((category) => category.entries);
 
-export const POPULAR_KEYS = ["postgres", "posthog", "ga4", "searchconsole", "mcp:stripe", "mcp:linear"];
+export const POPULAR_KEYS = ["postgres", "posthog", "ga4v2", "searchconsolev2", "mcp:stripe", "mcp:linear"];
 export const POPULAR: CatalogEntry[] = POPULAR_KEYS.map((key) => {
   const entry = ALL.find((candidate) => candidate.key === key);
   if (!entry) throw new Error(`Unknown catalog entry: ${key}`);

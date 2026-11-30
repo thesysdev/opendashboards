@@ -3,6 +3,7 @@ import { z } from "zod";
 import { bigqueryConfigSchema } from "@/lib/sources/bigquery/catalog";
 import { CLICKHOUSE_DEFAULT_PORT, clickhouseConfigSchema, clickhousePasswordSchema } from "@/lib/sources/clickhouse/catalog";
 import { ga4ConfigSchema } from "@/lib/sources/ga4/catalog";
+import { ga4v2ConfigSchema } from "@/lib/sources/ga4v2/catalog";
 import { googleAdsConfigSchema } from "@/lib/sources/googleads/catalog";
 import { projectIdOfKey, serviceAccountKeySchema } from "@/lib/sources/google/credential";
 import { mcpConfigSchema, mcpKeySchema } from "@/lib/sources/mcp/catalog";
@@ -10,6 +11,7 @@ import { metaAdsConfigSchema } from "@/lib/sources/metaads/catalog";
 import type { McpAuth, McpService } from "@/lib/sources/mcp/services";
 import { MYSQL_DEFAULT_PORT, mysqlConfigSchema, mysqlPasswordSchema, parseMysqlUrl } from "@/lib/sources/mysql/catalog";
 import { searchConsoleConfigSchema } from "@/lib/sources/searchconsole/catalog";
+import { searchConsolev2ConfigSchema } from "@/lib/sources/searchconsolev2/catalog";
 
 /**
  * What the generic connection form asks for, per source. Client-safe. The
@@ -49,8 +51,10 @@ export type FormSpec = {
   help?: { summary: string; intro: string; code?: string; steps?: string[] };
   /** What "plaintext" storage mode warns about. */
   secretNoun: string;
-  /** Signing in (the service's own page) and/or a key. The switch (when both) goes after this field. */
+  /** MCP servers: signing in with OAuth and/or an API key. The switch (when both) goes after this field. */
   oauth?: { after: string; options: readonly McpAuth[]; server: string };
+  /** A sign-in whose legacy source takes a key: the form a "Use a service account key instead" link opens. */
+  keyInstead?: "ga4" | "searchconsole";
   /**
    * The source's own checks for its settings and its credential: the same ones the
    * server runs, so the form can show every problem before sending anything.
@@ -77,12 +81,23 @@ const SERVICE_ACCOUNT_KEY: FieldSpec = {
   description: "Only the account's email and private key are kept, encrypted.",
 };
 
-/**
- * A Google source people add by signing in with Google (each person, or
- * shared). Its service account key stays for Replace key on connections
- * already saved with one.
- */
-const GOOGLE_SIGN_IN = (after: string) => ({ after, options: ["oauth"] as const, server: "Google" });
+/** The property a Google Analytics connection reads, with a key or signed in. */
+const GA4_PROPERTY: FieldSpec = {
+  name: "propertyId",
+  label: "Property ID",
+  kind: "text",
+  placeholder: "123456789",
+  description: "In GA4: Admin → Property settings. Numbers only, not the G- measurement ID.",
+};
+
+/** The property a Search Console connection reads, with a key or signed in. */
+const SEARCH_CONSOLE_PROPERTY: FieldSpec = {
+  name: "siteUrl",
+  label: "Property",
+  kind: "text",
+  placeholder: "sc-domain:example.com",
+  description: "As Search Console shows it: sc-domain:example.com for a Domain property, or https://www.example.com/ for a URL prefix.",
+};
 
 const CREATE_SERVICE_ACCOUNT = [
   "In the Google Cloud console: IAM & Admin → Service accounts → Create service account, e.g. dashboards-reader. It needs no project roles.",
@@ -93,22 +108,36 @@ const CREATE_SERVICE_ACCOUNT = [
  * A source that connects only by signing in: a name, then the platform's own
  * sign-in page. There's no key to paste.
  */
-function signInOnlyForm(input: { label: string; description: string; placeholder: string; server: string; config: z.ZodType }): FormSpec {
+function signInOnlyForm(input: {
+  label: string;
+  description: string;
+  placeholder: string;
+  server: string;
+  config: z.ZodType;
+  /** What the source reads, asked for before signing in (a GA4 property, say). */
+  fields?: FieldSpec[];
+  keyInstead?: FormSpec["keyInstead"];
+}): FormSpec {
+  const fields: FieldSpec[] = [{ name: "name", label: "Name", kind: "text", placeholder: input.placeholder, initial: input.label }, ...(input.fields ?? [])];
   return {
     title: `Connect ${input.label}`,
     description: input.description,
-    fields: [{ name: "name", label: "Name", kind: "text", placeholder: input.placeholder, initial: input.label }],
+    fields,
     // Never shown or sent: signing in is the only way.
     credential: { name: "signIn", label: "Sign-in", kind: "password", optional: true },
     replaceTitle: "Sign in again",
     replaceAction: "Sign in",
     secretNoun: "sign-ins",
-    oauth: { after: "name", options: ["oauth"], server: input.server },
+    oauth: { after: fields[fields.length - 1].name, options: ["oauth"], server: input.server },
+    keyInstead: input.keyInstead,
     schemas: { config: input.config, credential: z.string() },
   };
 }
 
-export const SOURCE_FORMS: Record<"mysql" | "clickhouse" | "bigquery" | "ga4" | "searchconsole" | "googleads" | "metaads" | "mcp", FormSpec> = {
+export const SOURCE_FORMS: Record<
+  "mysql" | "clickhouse" | "bigquery" | "ga4" | "searchconsole" | "googleads" | "metaads" | "ga4v2" | "searchconsolev2" | "mcp",
+  FormSpec
+> = {
   mysql: {
     title: "Connect MySQL",
     description: "OpenDashboards runs read-only queries against your MySQL or MariaDB database to build dashboards.",
@@ -206,13 +235,7 @@ GRANT SELECT ON your_db.* TO dashboards_reader;`,
     description: "OpenDashboards reads reports from your GA4 property, read-only, to build dashboards.",
     fields: [
       { name: "name", label: "Name", kind: "text", placeholder: "Website analytics" },
-      {
-        name: "propertyId",
-        label: "Property ID",
-        kind: "text",
-        placeholder: "123456789",
-        description: "In GA4: Admin → Property settings. Numbers only, not the G- measurement ID.",
-      },
+      GA4_PROPERTY,
     ],
     credential: SERVICE_ACCOUNT_KEY,
     replaceTitle: "Replace key",
@@ -227,7 +250,6 @@ GRANT SELECT ON your_db.* TO dashboards_reader;`,
       ],
     },
     secretNoun: "keys",
-    oauth: GOOGLE_SIGN_IN("propertyId"),
     schemas: { config: ga4ConfigSchema, credential: serviceAccountKeySchema },
   },
   searchconsole: {
@@ -235,13 +257,7 @@ GRANT SELECT ON your_db.* TO dashboards_reader;`,
     description: "OpenDashboards reads your site's Google Search performance, read-only, to build dashboards.",
     fields: [
       { name: "name", label: "Name", kind: "text", placeholder: "Google Search" },
-      {
-        name: "siteUrl",
-        label: "Property",
-        kind: "text",
-        placeholder: "sc-domain:example.com",
-        description: "As Search Console shows it: sc-domain:example.com for a Domain property, or https://www.example.com/ for a URL prefix.",
-      },
+      SEARCH_CONSOLE_PROPERTY,
     ],
     credential: SERVICE_ACCOUNT_KEY,
     replaceTitle: "Replace key",
@@ -256,7 +272,6 @@ GRANT SELECT ON your_db.* TO dashboards_reader;`,
       ],
     },
     secretNoun: "keys",
-    oauth: GOOGLE_SIGN_IN("siteUrl"),
     schemas: { config: searchConsoleConfigSchema, credential: serviceAccountKeySchema },
   },
   googleads: signInOnlyForm({
@@ -272,6 +287,24 @@ GRANT SELECT ON your_db.* TO dashboards_reader;`,
     placeholder: "Meta Ads",
     server: "Facebook",
     config: metaAdsConfigSchema,
+  }),
+  ga4v2: signInOnlyForm({
+    label: "Google Analytics",
+    description: "OpenDashboards reads reports from your GA4 property, read-only, to build dashboards. You sign in with Google.",
+    placeholder: "Website analytics",
+    server: "Google",
+    config: ga4v2ConfigSchema,
+    fields: [GA4_PROPERTY],
+    keyInstead: "ga4",
+  }),
+  searchconsolev2: signInOnlyForm({
+    label: "Search Console",
+    description: "OpenDashboards reads your site's Google Search performance, read-only, to build dashboards. You sign in with Google.",
+    placeholder: "Google Search",
+    server: "Google",
+    config: searchConsolev2ConfigSchema,
+    fields: [SEARCH_CONSOLE_PROPERTY],
+    keyInstead: "searchconsole",
   }),
   mcp: {
     title: "Connect an MCP server",
