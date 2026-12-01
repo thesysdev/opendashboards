@@ -34,6 +34,12 @@ type Props = {
   secretMode: SecretMode;
   /** With type "mcp": a known server from the catalog, whose endpoint is fixed. */
   service?: McpServiceKey;
+  /** Where a sign-in comes back to, if not Data Connections: onboarding passes its own page. */
+  returnTo?: string;
+  /** Who signs in, chosen at first: onboarding starts from shared, so guests and shared links can see the data. */
+  defaultSharing?: "personal" | "org";
+  /** Fields filled in when it opens, such as an MCP server's URL typed on the page that opened it. */
+  initialValues?: Record<string, string>;
 } & (
   | { mode: "create"; /** Called with the new connection's id once it's saved. */ onCreated?: (id: string) => void }
   | { mode: "replace"; connection: { id: string; name: string } }
@@ -42,7 +48,7 @@ type Props = {
 /** Adds a MySQL, ClickHouse or BigQuery connection, or replaces its password or key. */
 export function SourceFormDialog(props: Props) {
   const orgId = useWorkspaceId();
-  const { type, open, onOpenChange, secretMode, service } = props;
+  const { type, open, onOpenChange, secretMode, service, returnTo, defaultSharing = "personal", initialValues } = props;
   const replacing = props.mode === "replace";
   const spec = service && type === "mcp" && !replacing ? mcpPresetForm(MCP_SERVICES[service]) : SOURCE_FORMS[type];
   const allFields = replacing ? [spec.credential] : [...spec.fields, spec.credential];
@@ -51,7 +57,7 @@ export function SourceFormDialog(props: Props) {
   const [auth, setAuth] = useState<McpAuth>(authOptions[0]);
   const signingIn = auth === "oauth";
   // A sign-in's kind, fixed once added: everyone signs in themselves, or everyone runs as whoever signs in now.
-  const [sharing, setSharing] = useState<"personal" | "org">("personal");
+  const [sharing, setSharing] = useState<"personal" | "org">(defaultSharing);
   const fields = signingIn ? allFields.filter((field) => !field.keyOnly && field !== spec.credential) : allFields;
   // The workspace's personal connections of this source, to offer signing in to one of them instead.
   // MCP servers join theirs on their own, until they sign in through the shared flow.
@@ -59,7 +65,8 @@ export function SourceFormDialog(props: Props) {
   const [existing, setExisting] = useState<PersonalSignIn[]>([]);
   const choosing = offersExisting && sharing === "personal" && existing.length > 0;
 
-  const initial = (): Record<string, string> => Object.fromEntries(allFields.map((field) => [field.name, field.initial ?? ""]));
+  const initial = (): Record<string, string> =>
+    Object.fromEntries(allFields.map((field) => [field.name, initialValues?.[field.name] ?? field.initial ?? ""]));
   const [values, setValues] = useState<Record<string, string>>(initial);
   const [pasted, setPasted] = useState("");
   const [pasteNote, setPasteNote] = useState<string | null>(null);
@@ -88,7 +95,7 @@ export function SourceFormDialog(props: Props) {
   function reset() {
     setValues(initial());
     setAuth(authOptions[0]);
-    setSharing("personal");
+    setSharing(defaultSharing);
     setExisting([]);
     setPasted("");
     setPasteNote(null);
@@ -119,7 +126,7 @@ export function SourceFormDialog(props: Props) {
 
   /** The new connection to sign in for: its source and name, and for an MCP server, which one (a known one, or by its URL). */
   function signInRequest() {
-    const connection = { orgId, type, name: values.name ?? "", sharing };
+    const connection = { orgId, type, name: values.name ?? "", sharing, ...(returnTo && { returnTo }) };
     if (type !== "mcp") {
       // The source's own settings the form asked for, such as a GA4 property: the sign-in only adds who signs in.
       const settings = Object.fromEntries(

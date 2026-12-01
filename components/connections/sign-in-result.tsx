@@ -4,6 +4,9 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect } from "react";
 import { toast } from "sonner";
 
+/** What to say for a callback's result code: our own message, never text from the URL. */
+export const signInErrorMessage = (code: string | null) => MESSAGES[code ?? ""] ?? "The sign-in didn't complete. Try again.";
+
 /** Our own messages for the callback's result codes. Nothing from the URL is shown as is. */
 const MESSAGES: Record<string, string> = {
   oauth_expired: "That sign-in expired or was already used. Start it again.",
@@ -36,7 +39,7 @@ export function SignInResult() {
   useEffect(() => {
     if (!signedIn && !error) return;
     if (signedIn) toast.success("Signed in and connected");
-    else toast.error(MESSAGES[error ?? ""] ?? "The sign-in didn't complete. Try again.");
+    else toast.error(signInErrorMessage(error));
     router.replace(pathname);
   }, [signedIn, error, router, pathname]);
 

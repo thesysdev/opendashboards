@@ -77,6 +77,22 @@ describe("the shared sign-in flow", () => {
     }));
   });
 
+  it("comes back to onboarding when a new connection's sign-in started there, and nowhere else it's told", async () => {
+    const home = `/w/${connectionId}/apps`;
+    expect(await startNewSignIn(scope, { type: "googleads", name: "Ads", returnTo: home }, deps)).toMatchObject({ ok: true });
+    expect(service.startSignIn).toHaveBeenCalledWith(scope, expect.objectContaining({ connectionId: null, returnTo: home }));
+    for (const returnTo of ["https://evil.example.com/", "//evil.example.com", `/w/${connectionId}/connections`, `${home}?next=/x`, `/w/${connectionId}/apps/`]) {
+      expect(await startNewSignIn(scope, { type: "googleads", name: "Ads", returnTo }, deps)).toMatchObject({ ok: false, error: { code: "validation" } });
+    }
+    expect(service.startSignIn).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes onboarding's return path on to an MCP server's own sign-in", async () => {
+    const home = `/w/${connectionId}/apps`;
+    await startNewSignIn(scope, { type: "mcp", name: "Linear", service: "linear", sharing: "org", returnTo: home }, deps);
+    expect(mcp.calls).toEqual([{ name: "Linear", sharing: "org", returnTo: home, service: "linear" }]);
+  });
+
   it("refuses a source that connects with a key, before starting anything", async () => {
     expect(await startNewSignIn(scope, { type: "postgres", name: "DB" }, deps)).toMatchObject({ ok: false, error: { code: "validation" } });
     expect(await startNewSignIn(scope, { name: "Ads" }, deps)).toMatchObject({ ok: false, error: { code: "validation" } });

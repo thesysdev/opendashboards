@@ -176,7 +176,10 @@ export const postgresSource: ConnectionSource<PostgresConfig> = {
           error: {
             code: "timeout",
             field: "host",
-            message: "The server didn't answer in time. Check the host and port, or allowlist OpenDashboards' address in your firewall.",
+            message:
+              error.flavor === "supabase"
+                ? "Supabase didn't answer in time. Use the Session pooler string from Supabase → Connect, and check the host and port."
+                : "The server didn't answer in time. Check the host and port. OpenDashboards has no fixed address, so a firewall in front of the database has to allow connections from anywhere.",
           },
         };
       case "tls_failed":

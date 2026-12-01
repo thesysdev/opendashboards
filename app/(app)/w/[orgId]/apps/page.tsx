@@ -47,9 +47,10 @@ async function Home({ params }: { params: Params }) {
     const demos = await connectionService.listDemoDatasets(member);
     return (
       <Onboarding
-        connections={connections.map(({ id, name, shortSource, tile, demo }) => ({
+        connections={connections.map(({ id, name, type, shortSource, tile, demo }) => ({
           id,
           name,
+          type,
           source: shortSource,
           tile,
           demo: demo?.key ?? null,
