@@ -1,5 +1,5 @@
 {
-  "id": "a242dc86-4d24-4e6a-a84e-2cd9c4ce1ebe",
+  "id": "5271ac7f-8d45-45a4-8c4c-98c65fc94294",
   "prevId": "e144c864-8476-4b62-ab1b-8b8c8ebf1704",
   "version": "7",
   "dialect": "postgresql",
@@ -1445,6 +1445,7 @@
         "metaads",
         "ga4v2",
         "searchconsolev2",
+        "googlebusiness",
         "mcp"
       ]
     },
