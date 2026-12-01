@@ -107,26 +107,17 @@ const CREATE_SERVICE_ACCOUNT = [
  * A source that connects only by signing in: a name, then the platform's own
  * sign-in page. There's no key to paste.
  */
-function signInOnlyForm(input: {
-  label: string;
-  description: string;
-  placeholder: string;
-  server: string;
-  config: z.ZodType;
-  /** What the source reads, asked for before signing in (a GA4 property, say). */
-  fields?: FieldSpec[];
-}): FormSpec {
-  const fields: FieldSpec[] = [{ name: "name", label: "Name", kind: "text", placeholder: input.placeholder, initial: input.label }, ...(input.fields ?? [])];
+function signInOnlyForm(input: { label: string; description: string; placeholder: string; server: string; config: z.ZodType }): FormSpec {
   return {
     title: `Connect ${input.label}`,
     description: input.description,
-    fields,
+    fields: [{ name: "name", label: "Name", kind: "text", placeholder: input.placeholder, initial: input.label }],
     // Never shown or sent: signing in is the only way.
     credential: { name: "signIn", label: "Sign-in", kind: "password", optional: true },
     replaceTitle: "Sign in again",
     replaceAction: "Sign in",
     secretNoun: "sign-ins",
-    oauth: { after: fields[fields.length - 1].name, options: ["oauth"], server: input.server },
+    oauth: { after: "name", options: ["oauth"], server: input.server },
     schemas: { config: input.config, credential: z.string() },
   };
 }
@@ -285,22 +276,31 @@ GRANT SELECT ON your_db.* TO dashboards_reader;`,
     server: "Facebook",
     config: metaAdsConfigSchema,
   }),
-  ga4v2: signInOnlyForm({
-    label: "Google Analytics",
+  // Signed in with Google, reading one property each, like the legacy forms: Name, Property, then Sign in.
+  ga4v2: {
+    title: "Connect Google Analytics",
     description: "OpenDashboards reads reports from your GA4 property, read-only, to build dashboards. You sign in with Google.",
-    placeholder: "Website analytics",
-    server: "Google",
-    config: ga4v2ConfigSchema,
-    fields: [GA4_PROPERTY],
-  }),
-  searchconsolev2: signInOnlyForm({
-    label: "Search Console",
+    fields: [{ name: "name", label: "Name", kind: "text", placeholder: "Website analytics", initial: "Google Analytics" }, GA4_PROPERTY],
+    // Never shown or sent: signing in is the only way.
+    credential: { name: "signIn", label: "Sign-in", kind: "password", optional: true },
+    replaceTitle: "Sign in again",
+    replaceAction: "Sign in",
+    secretNoun: "sign-ins",
+    oauth: { after: "propertyId", options: ["oauth"], server: "Google" },
+    schemas: { config: ga4v2ConfigSchema, credential: z.string() },
+  },
+  searchconsolev2: {
+    title: "Connect Search Console",
     description: "OpenDashboards reads your site's Google Search performance, read-only, to build dashboards. You sign in with Google.",
-    placeholder: "Google Search",
-    server: "Google",
-    config: searchConsolev2ConfigSchema,
-    fields: [SEARCH_CONSOLE_PROPERTY],
-  }),
+    fields: [{ name: "name", label: "Name", kind: "text", placeholder: "Google Search", initial: "Search Console" }, SEARCH_CONSOLE_PROPERTY],
+    // Never shown or sent: signing in is the only way.
+    credential: { name: "signIn", label: "Sign-in", kind: "password", optional: true },
+    replaceTitle: "Sign in again",
+    replaceAction: "Sign in",
+    secretNoun: "sign-ins",
+    oauth: { after: "siteUrl", options: ["oauth"], server: "Google" },
+    schemas: { config: searchConsolev2ConfigSchema, credential: z.string() },
+  },
   googlebusiness: signInOnlyForm({
     label: "Google Business Profile",
     description: "OpenDashboards reads your Business Profile's searches, calls, direction requests and reviews, read-only, to build dashboards. You sign in with Google.",
