@@ -1,16 +1,19 @@
-import { composioSignInConfigSchema, type ComposioSignInConfig } from "../composio/catalog";
-import { ga4Catalog } from "../ga4/catalog";
+import type { z } from "zod";
+
+import { composioSignInConfigSchema } from "../composio/catalog";
+import { ga4Catalog, ga4ConfigSchema } from "../ga4/catalog";
 import type { SourceCatalog } from "../types";
 
 /**
  * Google Analytics, signed in with Google through Composio: what people add
- * now. `ga4` is the legacy source, connected with a service account key and
- * kept for the connections saved with one. Client-safe. Like Google Ads,
- * there's nothing to choose: which property a query reads is an argument of
- * the query, and the sign-in decides which ones it may.
+ * now. `ga4` is the legacy source, connected with a service account key, kept
+ * for the connections saved with one, under the catalog's Legacy connectors.
+ * Client-safe. The property it reads is set when it's added; the sign-in
+ * must be able to read it.
  */
-export const ga4v2ConfigSchema = composioSignInConfigSchema;
-export type Ga4v2Config = ComposioSignInConfig;
+export const ga4v2ConfigSchema = composioSignInConfigSchema.extend({ propertyId: ga4ConfigSchema.shape.propertyId });
+
+export type Ga4v2Config = z.infer<typeof ga4v2ConfigSchema>;
 
 export const ga4v2Catalog: SourceCatalog<Ga4v2Config, "ga4v2"> = {
   type: "ga4v2",
@@ -18,5 +21,5 @@ export const ga4v2Catalog: SourceCatalog<Ga4v2Config, "ga4v2"> = {
   blurb: ga4Catalog.blurb,
   tile: ga4Catalog.tile,
   configSchema: ga4v2ConfigSchema,
-  describe: () => ({ source: "Google Analytics", shortSource: "GA4", detail: "Signed in with Google", tile: "GA" }),
+  describe: (config) => ({ source: "Google Analytics", shortSource: "GA4", detail: `Property ${config.propertyId} · Signed in with Google`, tile: "GA" }),
 };

@@ -14,8 +14,10 @@ export type ComposioToolkit = (typeof COMPOSIO_TOOLKITS)[number];
  * The settings of a source that signs in through Composio. Client-safe. For
  * Google Ads and Meta Ads there's nothing to choose: which ad accounts a query
  * reads is an argument of the query, and the sign-in decides which ones it
- * may. Google Analytics and Search Console add the property they read. The `oauth` marker, filled in when absent, is what makes it a sign-in
- * connection: its credential is per person, in connection_sign_ins.
+ * may. Google Analytics and Search Console add the one property each
+ * connection reads, typed in when it's added. The `oauth` marker, filled in
+ * when absent, is what makes it a sign-in connection: its credential is per
+ * person, in connection_sign_ins.
  */
 export const composioSignInConfigSchema = z
   .object({ oauth: z.object({ provider: z.literal("composio") }).strict().default({ provider: "composio" }) })

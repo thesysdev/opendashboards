@@ -18,22 +18,7 @@ const GA_DATE = /^(\d{4}-\d{2}-\d{2}|today|yesterday|\d{1,4}daysAgo)$/;
 const field = z.string().regex(FIELD_NAME, "Use the API name, e.g. sessionDefaultChannelGroup or customEvent:plan.");
 const filterExpression = z.record(z.string(), z.unknown());
 
-/** reportTool's arguments; v2 adds which property. */
-export const reportParameters = z.object({
-  startDate: z.string().regex(GA_DATE),
-  endDate: z.string().regex(GA_DATE),
-  dimensions: z.array(field).max(9).optional(),
-  metrics: z.array(field).min(1).max(10),
-  dimensionFilter: filterExpression.optional(),
-  metricFilter: filterExpression.optional(),
-  orderBys: z
-    .array(z.object({ metric: field.optional(), dimension: field.optional(), desc: z.boolean().optional() }).refine((order) => !!order.metric !== !!order.dimension, "Order by one metric or one dimension."))
-    .max(5)
-    .optional(),
-  limit: z.number().int().min(1).max(100_000).optional(),
-});
-
-/** Also v2's, which runs it through Composio with a property argument. */
+/** Also v2's, run through Composio instead. */
 export const reportTool: SourceTool<Ga4Config, Ga4Report> = {
   name: "ga4_report",
   description:
@@ -44,7 +29,19 @@ export const reportTool: SourceTool<Ga4Config, Ga4Report> = {
     "YYYY-MM-DD or relative (today, yesterday, 30daysAgo); date values come back as YYYY-MM-DD. Filters are GA4 " +
     'FilterExpression JSON, e.g. { "filter": { "fieldName": "country", "stringFilter": { "value": "India" } } }. ' +
     "Returns { columns, rows, truncated, notes }; notes say when GA4 sampled or withheld data.",
-  parameters: reportParameters,
+  parameters: z.object({
+    startDate: z.string().regex(GA_DATE),
+    endDate: z.string().regex(GA_DATE),
+    dimensions: z.array(field).max(9).optional(),
+    metrics: z.array(field).min(1).max(10),
+    dimensionFilter: filterExpression.optional(),
+    metricFilter: filterExpression.optional(),
+    orderBys: z
+      .array(z.object({ metric: field.optional(), dimension: field.optional(), desc: z.boolean().optional() }).refine((order) => !!order.metric !== !!order.dimension, "Order by one metric or one dimension."))
+      .max(5)
+      .optional(),
+    limit: z.number().int().min(1).max(100_000).optional(),
+  }),
   output: {
     columns: ["date", "sessionDefaultChannelGroup", "sessions", "activeUsers"],
     rows: [
@@ -59,17 +56,14 @@ export const reportTool: SourceTool<Ga4Config, Ga4Report> = {
     runGa4Report(target(connection), report, appConfig().googleAnalytics.maxRows[caller], signal),
 };
 
-/** fieldsTool's arguments; v2 adds which property. */
-export const fieldsParameters = z.object({
-  kind: z.enum(["dimension", "metric"]).optional(),
-  search: z.string().min(1).max(80).optional().describe("Matches API name, UI name or category, e.g. revenue or campaign."),
-});
-
-/** Also v2's, which runs it through Composio with a property argument. */
+/** Also v2's, run through Composio instead. */
 export const fieldsTool: SourceTool<Ga4Config, { kind?: "dimension" | "metric"; search?: string }> = {
   name: "ga4_fields",
   description: "The dimensions and metrics this GA4 property offers, with API names, including its custom dimensions and metrics. Filter by kind or a search term.",
-  parameters: fieldsParameters,
+  parameters: z.object({
+    kind: z.enum(["dimension", "metric"]).optional(),
+    search: z.string().min(1).max(80).optional().describe("Matches API name, UI name or category, e.g. revenue or campaign."),
+  }),
   output: {
     columns: ["kind", "apiName", "uiName", "category", "custom"],
     rows: [{ kind: "metric", apiName: "activeUsers", uiName: "Active users", category: "User", custom: false }],
