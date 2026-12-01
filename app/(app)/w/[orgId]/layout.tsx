@@ -125,7 +125,7 @@ function SidebarFallback() {
 
 async function IdentifyUser() {
   const user = await requireKnownUser();
-  return <AnalyticsUser id={user.id} email={user.email} />;
+  return <AnalyticsUser id={user.id} />;
 }
 
 function HomeLink({ orgId, className }: { orgId: string; className?: string }) {

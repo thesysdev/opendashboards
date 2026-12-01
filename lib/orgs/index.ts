@@ -67,7 +67,7 @@ export const requireKnownUser = cache(async (): Promise<CurrentUser> => {
   // Only the request that first writes them gets these: the database says which.
   if (signedUp) {
     if (signedUp.createdOrg && signedUp.orgId) identifyWorkspace(signedUp.orgId);
-    track(user.id, "user_signed_up", { via: signedUp.via }, signedUp.orgId);
+    track(user.id, "user_signed_up", { via: signedUp.via, $set: { email: user.email } }, signedUp.orgId);
   }
   for (const invite of joined) {
     const daysWaiting = Math.floor((Date.now() - invite.invitedAt.getTime()) / 86_400_000);
