@@ -53,79 +53,107 @@ function parseLocation(value: string): { account: string | null; location: strin
   return { account: account ? `accounts/${account}` : null, location: `locations/${id}` };
 }
 
-/** Google's limit for one page of accounts. */
-const ACCOUNT_PAGE = 20;
-/** Pages of accounts read at most: 200 accounts. */
-const MAX_ACCOUNT_PAGES = 10;
-/** Google's limit for one page of locations. */
-const LOCATION_PAGE = 100;
-/** Google's limit for one page of search keywords. */
-const KEYWORD_PAGE = 100;
-/** Search keywords read at most, to sort: 100 pages. */
+/** The most items Google returns in one page of each list. */
+const PAGE_SIZE = { accounts: 20, locations: 100, keywords: 100 } as const;
+
+/** The most accounts read. Past it, the rest are left out with a warning in our logs. */
+const MAX_ACCOUNTS = 200;
+/** The most locations read from one account when looking for a location's account. */
+const MAX_LOCATIONS_PER_ACCOUNT = 10_000;
+/** The most search keywords read, all of which are sorted before any are returned. */
 const MAX_KEYWORDS = 10_000;
+
+type PagedRequest = {
+  /** The Composio tool to call. */
+  tool: string;
+  /** Its arguments, apart from page_size and cursor. */
+  args: Record<string, unknown>;
+  /** Where each page's items are in the response, e.g. "locations". */
+  itemsKey: string;
+  /** The most items Google returns in one page. */
+  pageSize: number;
+  /** Stop once this many items have been read. */
+  limit: number;
+};
+
+/**
+ * Reads a list that Google returns in pages, one page after another, until
+ * it ends or `limit` items have been read. `hasMore` says whether pages were
+ * left unread because of the limit.
+ */
+async function readPages(
+  connection: Parameters<typeof runAs>[1],
+  request: PagedRequest,
+  signal: AbortSignal,
+): Promise<{ items: Record<string, unknown>[]; hasMore: boolean }> {
+  const items: Record<string, unknown>[] = [];
+  let cursor: string | undefined;
+
+  while (items.length < request.limit) {
+    const pageSize = Math.min(request.pageSize, request.limit - items.length);
+    const args = { ...request.args, page_size: pageSize, ...(cursor && { cursor }) };
+    const data = await run(connection, request.tool, args, signal);
+
+    const page = isRecord(data) ? data : {};
+    items.push(...records(page[request.itemsKey]));
+
+    const nextCursor = text(page.next_cursor);
+    const isLastPage = page.has_more !== true || nextCursor === null;
+    if (isLastPage) return { items, hasMore: false };
+    cursor = nextCursor;
+  }
+
+  return { items, hasMore: true };
+}
 
 /**
  * The accounts this sign-in can see (accounts/…): the person's own, and the
- * groups and organizations they manage locations in. Past the cap the rest
- * are left out, with a warning in our logs: their locations won't list.
+ * groups and organizations they manage locations in.
  */
 async function listAccounts(connection: Parameters<typeof runAs>[1], signal: AbortSignal): Promise<string[]> {
-  const names: string[] = [];
-  let cursor: string | undefined;
-  for (let page = 0; page < MAX_ACCOUNT_PAGES; page++) {
-    const data = await run(connection, TOOLS.accounts, { page_size: ACCOUNT_PAGE, ...(cursor && { cursor }) }, signal);
-    const body = isRecord(data) ? data : {};
-    names.push(...records(body.accounts).map((account) => text(account.name)).filter((name): name is string => name !== null));
-    cursor = text(body.next_cursor) ?? undefined;
-    if (body.has_more !== true || !cursor) return names;
+  const { items: accounts, hasMore } = await readPages(
+    connection,
+    { tool: TOOLS.accounts, args: {}, itemsKey: "accounts", pageSize: PAGE_SIZE.accounts, limit: MAX_ACCOUNTS },
+    signal,
+  );
+  if (hasMore) {
+    // The locations of the accounts left out won't be listed.
+    logWarning("googlebusiness.accounts_capped", { accounts: accounts.length, limit: MAX_ACCOUNTS });
   }
-  logWarning("googlebusiness.accounts_capped", { accounts: names.length, limit: ACCOUNT_PAGE * MAX_ACCOUNT_PAGES });
-  return names;
+  return accounts.map((account) => text(account.name)).filter((name): name is string => name !== null);
 }
 
-/** One account's locations, up to `max`. Google names them locations/…, without the account. */
-async function listLocations(
-  connection: Parameters<typeof runAs>[1],
-  account: string,
-  max: number,
-  signal: AbortSignal,
-): Promise<{ locations: Record<string, unknown>[]; more: boolean }> {
-  const locations: Record<string, unknown>[] = [];
-  let cursor: string | undefined;
-  let more = false;
-  do {
-    const data = await run(
-      connection,
-      TOOLS.locations,
-      { account_name: account, read_mask: "name,title,storeCode,storefrontAddress,websiteUri", page_size: Math.min(LOCATION_PAGE, max - locations.length), ...(cursor && { cursor }) },
-      signal,
-    );
-    const body = isRecord(data) ? data : {};
-    locations.push(...records(body.locations));
-    cursor = text(body.next_cursor) ?? undefined;
-    more = body.has_more === true && cursor !== undefined;
-  } while (more && locations.length < max);
-  return { locations, more };
+/** Up to `limit` of one account's locations. Google names each locations/…, without the account. */
+function listLocations(connection: Parameters<typeof runAs>[1], account: string, limit: number, signal: AbortSignal) {
+  return readPages(
+    connection,
+    {
+      tool: TOOLS.locations,
+      args: { account_name: account, read_mask: "name,title,storeCode,storefrontAddress,websiteUri" },
+      itemsKey: "locations",
+      pageSize: PAGE_SIZE.locations,
+      limit,
+    },
+    signal,
+  );
 }
 
 /**
- * The account a location is under, for the APIs that name it
- * accounts/…/locations/… (reviews). Searches the sign-in's accounts when the
- * location came without one.
+ * The account a location is under (accounts/…), which the reviews API needs.
+ * When the location came without its account, looks through each of the
+ * sign-in's accounts for it.
  */
 async function accountOf(connection: Parameters<typeof runAs>[1], place: string, signal: AbortSignal): Promise<string> {
-  const { account, location: name } = parseLocation(place);
+  const { account, location } = parseLocation(place);
   if (account) return account;
+
   for (const candidate of await listAccounts(connection, signal)) {
-    let cursor: string | undefined;
-    do {
-      const data = await run(connection, TOOLS.locations, { account_name: candidate, read_mask: "name", page_size: LOCATION_PAGE, ...(cursor && { cursor }) }, signal);
-      const body = isRecord(data) ? data : {};
-      if (records(body.locations).some((found) => text(found.name) === name)) return candidate;
-      cursor = body.has_more === true ? (text(body.next_cursor) ?? undefined) : undefined;
-    } while (cursor);
+    const { items: locations } = await listLocations(connection, candidate, MAX_LOCATIONS_PER_ACCOUNT, signal);
+    const isUnderThisAccount = locations.some((found) => text(found.name) === location);
+    if (isUnderThisAccount) return candidate;
   }
-  throw new ComposioError("bad_request", `This sign-in doesn't manage ${name}. Use a location from googlebusiness_locations.`, GOOGLE_BUSINESS_TOOLKIT);
+
+  throw new ComposioError("bad_request", `This sign-in doesn't manage ${location}. Use a location from googlebusiness_locations.`, GOOGLE_BUSINESS_TOOLKIT);
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -221,23 +249,28 @@ const locationsTool: SourceTool<GoogleBusinessConfig, Record<string, never>> = {
   },
   callers: ["agent"],
   async execute(connection, _args, { signal, caller }) {
-    // Account by account, not accounts/-: Google names a location without its account, and reviews need it.
-    const max = appConfig().composio.maxRows[caller];
+    // Account by account, not all at once with accounts/-: Google names a
+    // location without its account, and the reviews API needs the account.
+    const rowLimit = appConfig().composio.maxRows[caller];
     const rows: Record<string, unknown>[] = [];
-    const seen = new Set<string>();
+    const listed = new Set<string>();
     let truncated = false;
+
     for (const account of await listAccounts(connection, signal)) {
-      if (rows.length >= max) {
+      if (rows.length >= rowLimit) {
         truncated = true;
         break;
       }
-      const { locations, more } = await listLocations(connection, account, max - rows.length, signal);
-      truncated ||= more;
+
+      const { items: locations, hasMore } = await listLocations(connection, account, rowLimit - rows.length, signal);
+      if (hasMore) truncated = true;
+
       for (const place of locations) {
         const name = text(place.name);
-        // A location in both a person's account and a group they manage is listed once, under the first.
-        if (!name || seen.has(name)) continue;
-        seen.add(name);
+        // A location in both a person's own account and a group they manage is listed once, under the first.
+        if (!name || listed.has(name)) continue;
+        listed.add(name);
+
         const address = isRecord(place.storefront_address) ? place.storefront_address : isRecord(place.storefrontAddress) ? place.storefrontAddress : {};
         rows.push({
           location: `${account}/${name}`,
@@ -353,26 +386,30 @@ const keywordsTool: SourceTool<GoogleBusinessConfig, KeywordsArgs> = {
   },
   callers: ["agent", "dashboard"],
   async execute(connection, { location: place, startMonth, endMonth }, { signal, caller }) {
-    // Every page up to the cap, not only the caller's rows: "most impressions first" needs them all to sort.
-    const counts: unknown[] = [];
-    let cursor: string | undefined;
-    let more = false;
-    do {
-      const data = await run(
-        connection,
-        TOOLS.keywords,
-        { location_name: parseLocation(place).location, start_month: startMonth, end_month: endMonth, page_size: KEYWORD_PAGE, ...(cursor && { cursor }) },
-        signal,
-      );
-      const body = isRecord(data) ? data : {};
-      counts.push(...records(body.search_keyword_counts));
-      cursor = text(body.next_cursor) ?? undefined;
-      more = body.has_more === true && cursor !== undefined;
-    } while (more && counts.length < MAX_KEYWORDS);
-    if (more) logWarning("googlebusiness.keywords_capped", { keywords: counts.length, limit: MAX_KEYWORDS });
-    const rows = toKeywordRows({ search_keyword_counts: counts });
-    const max = appConfig().composio.maxRows[caller];
-    return { columns: ["keyword", "impressions", "below"], rows: rows.slice(0, max), truncated: more || rows.length > max };
+    // Read every page, not only as many rows as the caller gets: the keywords
+    // with the most impressions could be on any page, so all are sorted first.
+    const { items: keywordCounts, hasMore } = await readPages(
+      connection,
+      {
+        tool: TOOLS.keywords,
+        args: { location_name: parseLocation(place).location, start_month: startMonth, end_month: endMonth },
+        itemsKey: "search_keyword_counts",
+        pageSize: PAGE_SIZE.keywords,
+        limit: MAX_KEYWORDS,
+      },
+      signal,
+    );
+    if (hasMore) {
+      logWarning("googlebusiness.keywords_capped", { keywords: keywordCounts.length, limit: MAX_KEYWORDS });
+    }
+
+    const sorted = toKeywordRows({ search_keyword_counts: keywordCounts });
+    const rowLimit = appConfig().composio.maxRows[caller];
+    return {
+      columns: ["keyword", "impressions", "below"],
+      rows: sorted.slice(0, rowLimit),
+      truncated: hasMore || sorted.length > rowLimit,
+    };
   },
 };
 
