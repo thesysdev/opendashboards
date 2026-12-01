@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { config as appConfig } from "@/config";
 
-import { isConfigured, isRecord, type ComposioDeps } from "../composio/client";
+import { ComposioError, isConfigured, isRecord, type ComposioDeps } from "../composio/client";
 import { composioSignIn } from "../composio/sign-in";
 import { checkAccount, composioCredential, composioToError, readComposioCredential, releaseAccount, runAs } from "../composio/shared";
 import type { ConnectionSource, QueryResult, SourceTool } from "../types";
@@ -35,14 +35,88 @@ export const googleBusinessDeps: { composio?: ComposioDeps } = {};
 const run = (connection: Parameters<typeof runAs>[1], slug: string, args: Record<string, unknown>, signal: AbortSignal) =>
   runAs(GOOGLE_BUSINESS_TOOLKIT, connection, slug, args, signal, googleBusinessDeps.composio);
 
-/** A location as googlebusiness_locations lists it ("locations/123"), or its bare id. A plain pattern: tool schemas become JSON Schema. */
+/**
+ * A location as googlebusiness_locations lists it (accounts/1/locations/2),
+ * or without its account (locations/2, or 2). A plain pattern: tool schemas
+ * become JSON Schema.
+ */
 const location = z
   .string()
-  .regex(/^(locations\/)?\d{1,30}$/, "Use a location from googlebusiness_locations, e.g. locations/1234567890.")
-  .describe("The location, from googlebusiness_locations (locations/…).");
+  .regex(/^(accounts\/\d{1,30}\/locations\/|locations\/)?\d{1,30}$/, "Use a location from googlebusiness_locations, e.g. accounts/111/locations/1234567890.")
+  .describe("The location, from googlebusiness_locations (accounts/…/locations/…).");
 
-/** The resource name Google takes: locations/123. */
-const locationName = (value: string) => `locations/${value.replace(/^locations\//, "")}`;
+/** A location's account (accounts/1), if given, and its own name (locations/2), the one metrics and keywords take. */
+function parseLocation(value: string): { account: string | null; location: string } {
+  const [, account, id] = /^(?:accounts\/(\d+)\/)?(?:locations\/)?(\d+)$/.exec(value) ?? [];
+  if (!id) throw new ComposioError("bad_request", `Use a location from googlebusiness_locations, not ${value}.`, GOOGLE_BUSINESS_TOOLKIT);
+  return { account: account ? `accounts/${account}` : null, location: `locations/${id}` };
+}
+
+/** Google's limit for one page of accounts. */
+const ACCOUNT_PAGE = 20;
+/** Pages of accounts read at most: 200 accounts. */
+const MAX_ACCOUNT_PAGES = 10;
+/** Google's limit for one page of locations. */
+const LOCATION_PAGE = 100;
+
+/** The accounts this sign-in can see (accounts/…): the person's own, and the groups and organizations they manage locations in. */
+async function listAccounts(connection: Parameters<typeof runAs>[1], signal: AbortSignal): Promise<string[]> {
+  const names: string[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < MAX_ACCOUNT_PAGES; page++) {
+    const data = await run(connection, TOOLS.accounts, { page_size: ACCOUNT_PAGE, ...(cursor && { cursor }) }, signal);
+    const body = isRecord(data) ? data : {};
+    names.push(...records(body.accounts).map((account) => text(account.name)).filter((name): name is string => name !== null));
+    cursor = text(body.next_cursor) ?? undefined;
+    if (body.has_more !== true || !cursor) break;
+  }
+  return names;
+}
+
+/** One account's locations, up to `max`. Google names them locations/…, without the account. */
+async function listLocations(
+  connection: Parameters<typeof runAs>[1],
+  account: string,
+  max: number,
+  signal: AbortSignal,
+): Promise<{ locations: Record<string, unknown>[]; more: boolean }> {
+  const locations: Record<string, unknown>[] = [];
+  let cursor: string | undefined;
+  let more = false;
+  do {
+    const data = await run(
+      connection,
+      TOOLS.locations,
+      { account_name: account, read_mask: "name,title,storeCode,storefrontAddress,websiteUri", page_size: Math.min(LOCATION_PAGE, max - locations.length), ...(cursor && { cursor }) },
+      signal,
+    );
+    const body = isRecord(data) ? data : {};
+    locations.push(...records(body.locations));
+    cursor = text(body.next_cursor) ?? undefined;
+    more = body.has_more === true && cursor !== undefined;
+  } while (more && locations.length < max);
+  return { locations, more };
+}
+
+/**
+ * The account a location is under, for the APIs that name it
+ * accounts/…/locations/… (reviews). Searches the sign-in's accounts when the
+ * location came without one.
+ */
+async function accountOf(connection: Parameters<typeof runAs>[1], place: string, signal: AbortSignal): Promise<string> {
+  const { account, location: name } = parseLocation(place);
+  if (account) return account;
+  for (const candidate of await listAccounts(connection, signal)) {
+    let cursor: string | undefined;
+    do {
+      const data = await run(connection, TOOLS.locations, { account_name: candidate, read_mask: "name", page_size: LOCATION_PAGE, ...(cursor && { cursor }) }, signal);
+      const body = isRecord(data) ? data : {};
+      if (records(body.locations).some((found) => text(found.name) === name)) return candidate;
+      cursor = body.has_more === true ? (text(body.next_cursor) ?? undefined) : undefined;
+    } while (cursor);
+  }
+  throw new ComposioError("bad_request", `This sign-in doesn't manage ${name}. Use a location from googlebusiness_locations.`, GOOGLE_BUSINESS_TOOLKIT);
+}
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH = /^\d{4}-\d{2}$/;
@@ -125,33 +199,46 @@ export function toKeywordRows(data: unknown): Record<string, unknown>[] {
 const locationsTool: SourceTool<GoogleBusinessConfig, Record<string, never>> = {
   name: "googlebusiness_locations",
   description:
-    "The Google Business Profile locations this sign-in manages: location (locations/…, for the other googlebusiness tools), title, store code, city and website.",
+    "The Google Business Profile locations this sign-in manages: location (accounts/…/locations/…, for the other googlebusiness tools), title, store code, city and website. " +
+    "No rows means the Google account manages no locations: say so rather than guessing one.",
   parameters: z.object({}),
   output: {
     columns: ["location", "title", "storeCode", "city", "website"],
-    rows: [{ location: "locations/1234567890", title: "Acme Bakery, Indiranagar", storeCode: "BLR-01", city: "Bengaluru", website: "https://acme.example" }],
+    rows: [
+      { location: "accounts/111/locations/1234567890", title: "Acme Bakery, Indiranagar", storeCode: "BLR-01", city: "Bengaluru", website: "https://acme.example" },
+    ],
     truncated: false,
   },
   callers: ["agent"],
-  async execute(connection, _args, { signal }) {
-    // accounts/-: every location the signed-in user manages, directly or through a group.
-    const data = await run(
-      connection,
-      TOOLS.locations,
-      { account_name: "accounts/-", read_mask: "name,title,storeCode,storefrontAddress,websiteUri", page_size: 100 },
-      signal,
-    );
-    const rows = records(isRecord(data) ? data.locations : undefined).map((place) => {
-      const address = isRecord(place.storefront_address) ? place.storefront_address : isRecord(place.storefrontAddress) ? place.storefrontAddress : {};
-      return {
-        location: text(place.name),
-        title: text(place.title),
-        storeCode: text(place.store_code ?? place.storeCode),
-        city: text(address.locality),
-        website: text(place.website_uri ?? place.websiteUri),
-      };
-    });
-    return { columns: ["location", "title", "storeCode", "city", "website"], rows, truncated: isRecord(data) && data.has_more === true };
+  async execute(connection, _args, { signal, caller }) {
+    // Account by account, not accounts/-: Google names a location without its account, and reviews need it.
+    const max = appConfig().composio.maxRows[caller];
+    const rows: Record<string, unknown>[] = [];
+    const seen = new Set<string>();
+    let truncated = false;
+    for (const account of await listAccounts(connection, signal)) {
+      if (rows.length >= max) {
+        truncated = true;
+        break;
+      }
+      const { locations, more } = await listLocations(connection, account, max - rows.length, signal);
+      truncated ||= more;
+      for (const place of locations) {
+        const name = text(place.name);
+        // A location in both a person's account and a group they manage is listed once, under the first.
+        if (!name || seen.has(name)) continue;
+        seen.add(name);
+        const address = isRecord(place.storefront_address) ? place.storefront_address : isRecord(place.storefrontAddress) ? place.storefrontAddress : {};
+        rows.push({
+          location: `${account}/${name}`,
+          title: text(place.title),
+          storeCode: text(place.store_code ?? place.storeCode),
+          city: text(address.locality),
+          website: text(place.website_uri ?? place.websiteUri),
+        });
+      }
+    }
+    return { columns: ["location", "title", "storeCode", "city", "website"], rows, truncated };
   },
 };
 
@@ -178,7 +265,7 @@ const metricsTool: SourceTool<GoogleBusinessConfig, MetricsArgs> = {
   },
   callers: ["agent", "dashboard"],
   async execute(connection, { location: place, metrics, startDate, endDate }, { signal, caller }) {
-    const data = await run(connection, TOOLS.metrics, { location_name: locationName(place), daily_metrics: metrics, start_date: startDate, end_date: endDate }, signal);
+    const data = await run(connection, TOOLS.metrics, { location_name: parseLocation(place).location, daily_metrics: metrics, start_date: startDate, end_date: endDate }, signal);
     return toMetricRows(data, metrics, appConfig().composio.maxRows[caller]);
   },
 };
@@ -213,11 +300,13 @@ const reviewsTool: SourceTool<GoogleBusinessConfig, ReviewsArgs> = {
     let cursor: string | undefined;
     let more = false;
     let summary: { averageRating: number | null; totalReviewCount: number | null } = { averageRating: null, totalReviewCount: null };
+    // Reviews are the one API that names a location with its account: accounts/…/locations/….
+    const name = `${await accountOf(connection, place, signal)}/${parseLocation(place).location}`;
     do {
       const data = await run(
         connection,
         TOOLS.reviews,
-        { location_name: locationName(place), page_size: Math.min(REVIEW_PAGE, want - rows.length), ...(orderBy && { order_by: orderBy }), ...(cursor && { cursor }) },
+        { location_name: name, page_size: Math.min(REVIEW_PAGE, want - rows.length), ...(orderBy && { order_by: orderBy }), ...(cursor && { cursor }) },
         signal,
       );
       const page = isRecord(data) ? data : {};
@@ -254,7 +343,7 @@ const keywordsTool: SourceTool<GoogleBusinessConfig, KeywordsArgs> = {
   },
   callers: ["agent", "dashboard"],
   async execute(connection, { location: place, startMonth, endMonth }, { signal }) {
-    const data = await run(connection, TOOLS.keywords, { location_name: locationName(place), start_month: startMonth, end_month: endMonth, page_size: 100 }, signal);
+    const data = await run(connection, TOOLS.keywords, { location_name: parseLocation(place).location, start_month: startMonth, end_month: endMonth, page_size: 100 }, signal);
     return { columns: ["keyword", "impressions", "below"], rows: toKeywordRows(data), truncated: isRecord(data) && data.has_more === true };
   },
 };

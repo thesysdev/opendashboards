@@ -17,7 +17,7 @@ import type { GoogleBusinessConfig } from "@/lib/sources/googlebusiness/catalog"
 import { googleBusinessDeps, googleBusinessSource, toKeywordRows } from "@/lib/sources/googlebusiness/source";
 import type { SearchConsolev2Config } from "@/lib/sources/searchconsolev2/catalog";
 import { searchConsolev2Deps, searchConsolev2Source } from "@/lib/sources/searchconsolev2/source";
-import type { ConnectionSource, OpenConnection } from "@/lib/sources/types";
+import type { ConnectionSource, OpenConnection, QueryResult } from "@/lib/sources/types";
 
 import { TEST_DATABASE_URL } from "./global-setup";
 import { seedWorkspaces, workspaceOf } from "./orgs";
@@ -320,7 +320,7 @@ describe("Google Business Profile", () => {
     const { deps, calls } = fakeComposio(() => ok(pages[Math.min(calls.length - 1, 1)]));
     googleBusinessDeps.composio = deps;
     const reviews = tool(googleBusinessSource, "googlebusiness_reviews");
-    const result = await reviews.execute(business, reviews.parameters.parse({ location: "locations/1234", limit: 3 }), { signal, caller: "agent" });
+    const result = await reviews.execute(business, reviews.parameters.parse({ location: "accounts/9/locations/1234", limit: 3 }), { signal, caller: "agent" });
     expect(result).toMatchObject({
       rows: [
         { starRating: 5, replied: true, replyTime: "2026-11-03T08:00:00Z", reviewer: "Asha" },
@@ -332,9 +332,57 @@ describe("Google Business Profile", () => {
       totalReviewCount: 120,
     });
     expect(calls.map((call) => call.body?.arguments)).toEqual([
-      { location_name: "locations/1234", page_size: 3 },
-      { location_name: "locations/1234", page_size: 1, cursor: "p2" },
+      { location_name: "accounts/9/locations/1234", page_size: 3 },
+      { location_name: "accounts/9/locations/1234", page_size: 1, cursor: "p2" },
     ]);
+  });
+
+  /** A fake Business Profile: two accounts, the second with a page of locations after the first, and one location in both. */
+  const businessAccounts = () =>
+    fakeComposio((path, init) => {
+      const args = JSON.parse(String(init.body ?? "{}")).arguments ?? {};
+      if (path.endsWith("/GOOGLE_BUSINESS_PROFILE_GET_ACCOUNTS")) return ok({ accounts: [{ name: "accounts/1" }, { name: "accounts/2" }], has_more: false });
+      if (path.endsWith("/GOOGLE_BUSINESS_PROFILE_LIST_LOCATIONS")) {
+        if (args.account_name === "accounts/1") return ok({ locations: [{ name: "locations/10", title: "Acme", storefront_address: { locality: "Pune" } }], has_more: false });
+        return args.cursor
+          ? ok({ locations: [{ name: "locations/30", title: "Acme Three" }], has_more: false })
+          : ok({ locations: [{ name: "locations/10", title: "Acme" }, { name: "locations/20", title: "Acme Two" }], has_more: true, next_cursor: "c2" });
+      }
+      return ok({ reviews: [], average_rating: 4, total_review_count: 0 });
+    });
+
+  it("lists locations account by account, named with their account, each once", async () => {
+    const { deps, calls } = businessAccounts();
+    googleBusinessDeps.composio = deps;
+    const locations = tool(googleBusinessSource, "googlebusiness_locations");
+    const result = (await locations.execute(business, locations.parameters.parse({}), { signal, caller: "agent" })) as QueryResult;
+    expect(result.rows).toEqual([
+      { location: "accounts/1/locations/10", title: "Acme", storeCode: null, city: "Pune", website: null },
+      { location: "accounts/2/locations/20", title: "Acme Two", storeCode: null, city: null, website: null },
+      { location: "accounts/2/locations/30", title: "Acme Three", storeCode: null, city: null, website: null },
+    ]);
+    expect(result.truncated).toBe(false);
+    expect(calls.map((call) => call.body?.arguments?.account_name ?? null)).toEqual([null, "accounts/1", "accounts/2", "accounts/2"]);
+  });
+
+  it("reads reviews as accounts/…/locations/…, finding the account when the location came without one", async () => {
+    const { deps, calls } = businessAccounts();
+    googleBusinessDeps.composio = deps;
+    const reviews = tool(googleBusinessSource, "googlebusiness_reviews");
+    await reviews.execute(business, reviews.parameters.parse({ location: "locations/30" }), { signal, caller: "agent" });
+    expect(calls.at(-1)?.body?.arguments).toMatchObject({ location_name: "accounts/2/locations/30" });
+    // One the sign-in doesn't manage is refused here, not sent to Google.
+    await expect(reviews.execute(business, reviews.parameters.parse({ location: "99" }), { signal, caller: "agent" })).rejects.toThrow(/doesn't manage locations\/99/);
+  });
+
+  it("reads metrics and keywords for a location named with its account as locations/…, the name those APIs take", async () => {
+    const { deps, calls } = fakeComposio(() => ok({}));
+    googleBusinessDeps.composio = deps;
+    const metrics = tool(googleBusinessSource, "googlebusiness_metrics");
+    const keywords = tool(googleBusinessSource, "googlebusiness_keywords");
+    await metrics.execute(business, metrics.parameters.parse({ location: "accounts/2/locations/30", metrics: ["CALL_CLICKS"], startDate: "2026-11-01", endDate: "2026-11-02" }), { signal, caller: "agent" });
+    await keywords.execute(business, keywords.parameters.parse({ location: "accounts/2/locations/30", startMonth: "2026-09", endMonth: "2026-10" }), { signal, caller: "agent" });
+    expect(calls.map((call) => call.body?.arguments?.location_name)).toEqual(["locations/30", "locations/30"]);
   });
 
   it("reads search keywords most impressions first, those under Google's threshold last", () => {
@@ -355,7 +403,13 @@ describe("Google Business Profile", () => {
 
   it("only ever calls Composio's read-only tools: the sign-in could also reply to reviews or edit the listing", async () => {
     const { deps, calls } = fakeComposio((path) =>
-      path.includes("/connected_accounts/") ? { body: { id: "ca_123", status: "ACTIVE", user_id: "od-user", toolkit: { slug: "google_business_profile" } } } : ok({}),
+      path.includes("/connected_accounts/")
+        ? { body: { id: "ca_123", status: "ACTIVE", user_id: "od-user", toolkit: { slug: "google_business_profile" } } }
+        : path.endsWith("/GOOGLE_BUSINESS_PROFILE_GET_ACCOUNTS")
+          ? ok({ accounts: [{ name: "accounts/9" }] })
+          : path.endsWith("/GOOGLE_BUSINESS_PROFILE_LIST_LOCATIONS")
+            ? ok({ locations: [{ name: "locations/1" }] })
+            : ok({}),
     );
     googleBusinessDeps.composio = deps;
     const args: Record<string, unknown> = {
