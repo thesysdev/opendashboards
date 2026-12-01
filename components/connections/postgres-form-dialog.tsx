@@ -72,19 +72,14 @@ const EMPTY: Values = {
   sslMode: "verify-full",
 };
 
-const READ_ONLY_ROLE_SQL = `CREATE ROLE dashboards_reader LOGIN PASSWORD '…';
-GRANT CONNECT ON DATABASE your_db TO dashboards_reader;
-GRANT USAGE ON SCHEMA public TO dashboards_reader;
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO dashboards_reader;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public
-  GRANT SELECT ON TABLES TO dashboards_reader;`;
-
 /** Adds a Postgres connection, or changes an existing one's password. */
 export function PostgresFormDialog(props: Props) {
   const orgId = useWorkspaceId();
   const { open, onOpenChange, secretMode } = props;
   const replacing = props.mode === "replace";
   const flavor = props.mode === "create" && props.flavor ? POSTGRES_FLAVORS[props.flavor] : null;
+  // Supabase is one line: its Session pooler string says everything, so there's nothing else to fill in or choose.
+  const simple = props.mode === "create" && props.flavor === "supabase";
   const initial: Values = flavor ? { ...EMPTY, sslMode: flavor.sslMode } : EMPTY;
 
   const [values, setValues] = useState<Values>(initial);
@@ -143,6 +138,10 @@ export function PostgresFormDialog(props: Props) {
       if (!current.name.trim()) next.name = suggestConnectionName(next);
       return next;
     });
+    if (simple) {
+      setFieldErrors(parsed.passwordMissing ? { password: "Replace [YOUR-PASSWORD] in the string with your database password." } : {});
+      return setPasteNote(null);
+    }
     setFieldErrors(parsed.passwordMissing ? { password: "The string has a placeholder where the password goes. Enter your database password." } : {});
     setPasteNote(parsed.passwordMissing ? "Filled in the fields below, except the password." : "Filled in the fields below. Check them, then test.");
   }
@@ -159,6 +158,11 @@ export function PostgresFormDialog(props: Props) {
    */
   function validate(): Partial<Record<ConnectionField, string>> {
     const errors: Partial<Record<ConnectionField, string>> = {};
+    if (simple) {
+      if (!connectionString.trim()) return { host: "Paste the Session pooler connection string from Supabase → Connect." };
+      if (!parseConnectionString(connectionString)) return { host: "That isn't a postgres:// connection string." };
+      if (!values.password) return { password: "Replace [YOUR-PASSWORD] in the string with your database password." };
+    }
     const password = passwordSchema.safeParse(values.password);
     if (!password.success) errors.password = password.error.issues[0]?.message;
     // Hosted services always need one, and a login without it counts as a failed attempt there.
@@ -252,11 +256,41 @@ export function PostgresFormDialog(props: Props) {
                 ? `Enter the new password for ${props.connection.name}. The host, database and user stay the same.`
                 : "OpenDashboards runs read-only queries against your database to build dashboards."}
             </DialogDescription>
-            {flavor && <p className="text-sm text-muted-foreground">{flavor.tip}</p>}
+            {flavor && !simple && <p className="text-sm text-muted-foreground">{flavor.tip}</p>}
           </DialogHeader>
 
           <FieldGroup className="my-6 gap-5">
-            {!replacing && (
+            {simple && (
+              <Field data-invalid={Object.values(fieldErrors).some(Boolean) || undefined}>
+                <FieldLabel htmlFor={ids.url}>Session pooler connection string</FieldLabel>
+                <Input
+                  id={ids.url}
+                  value={connectionString}
+                  onChange={(e) => applyConnectionString(e.target.value)}
+                  placeholder="postgresql://postgres.your-project-ref:password@aws-0-us-east-1.pooler.supabase.com:5432/postgres"
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={Object.values(fieldErrors).some(Boolean) || undefined}
+                  autoFocus
+                  className="font-mono text-[0.8125rem]"
+                />
+                <FieldDescription>In Supabase, click Connect, choose Session pooler, and copy the string. A read-only database user is preferred.</FieldDescription>
+                {/* One line, so whatever the test says about any part of it shows here. */}
+                <FieldError>{[...new Set(Object.values(fieldErrors).filter(Boolean))].join(" ")}</FieldError>
+                {/* The bigger problem, whatever else is wrong; once a test has said it under the field, not twice. */}
+                {isSupabaseDirectHost(values.host) && !fieldErrors.host && (
+                  <p role="status" className="flex gap-2 rounded-lg border px-3 py-2 text-sm">
+                    <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden />
+                    <span>
+                      This is Supabase&apos;s direct connection string, which only works over IPv6. Choose{" "}
+                      <strong className="font-medium">Session pooler</strong> in Supabase → Connect and copy that string instead.
+                    </span>
+                  </p>
+                )}
+              </Field>
+            )}
+
+            {!replacing && !simple && (
               <>
                 <Field>
                   <FieldLabel htmlFor={ids.url}>Connection string</FieldLabel>
@@ -315,25 +349,27 @@ export function PostgresFormDialog(props: Props) {
               </>
             )}
 
-            <Field data-invalid={!!fieldErrors.password || undefined}>
-              <FieldLabel htmlFor={ids.password}>Password</FieldLabel>
-              <Input
-                id={ids.password}
-                type="password"
-                value={values.password}
-                onChange={(e) => update("password", e.target.value)}
-                autoComplete="off"
-                aria-invalid={!!fieldErrors.password || undefined}
-                autoFocus={replacing}
-              />
-              {/* Hosted services always need a password, so the hint would contradict the error for leaving it empty. */}
-              {!flavor && !flavorOf(values.host) && (
-                <FieldDescription>Leave empty for a server that doesn&apos;t need one.</FieldDescription>
-              )}
-              <FieldError>{fieldErrors.password}</FieldError>
-            </Field>
+            {!simple && (
+              <Field data-invalid={!!fieldErrors.password || undefined}>
+                <FieldLabel htmlFor={ids.password}>Password</FieldLabel>
+                <Input
+                  id={ids.password}
+                  type="password"
+                  value={values.password}
+                  onChange={(e) => update("password", e.target.value)}
+                  autoComplete="off"
+                  aria-invalid={!!fieldErrors.password || undefined}
+                  autoFocus={replacing}
+                />
+                {/* Hosted services always need a password, so the hint would contradict the error for leaving it empty. */}
+                {!flavor && !flavorOf(values.host) && (
+                  <FieldDescription>Leave empty for a server that doesn&apos;t need one.</FieldDescription>
+                )}
+                <FieldError>{fieldErrors.password}</FieldError>
+              </Field>
+            )}
 
-            {!replacing && (
+            {!replacing && !simple && (
               <CertificateCheckField
                 value={values.sslMode}
                 onChange={(mode) => update("sslMode", mode)}
@@ -342,19 +378,10 @@ export function PostgresFormDialog(props: Props) {
               />
             )}
 
-            {!replacing && (
-              <details className="group rounded-lg border px-3 py-2 text-sm">
-                <summary className="cursor-pointer text-muted-foreground select-none group-open:mb-2">
-                  Use a read-only user (recommended)
-                </summary>
-                <p className="mb-2 text-xs text-muted-foreground">
-                  OpenDashboards only reads, but a user that can&apos;t write is safer. Run this as an admin, then connect
-                  as <code>dashboards_reader</code>:
-                </p>
-                <pre className="overflow-x-auto rounded-md bg-neutral-50 p-2.5 text-[0.6875rem] leading-relaxed">
-                  {READ_ONLY_ROLE_SQL}
-                </pre>
-              </details>
+            {!replacing && !simple && (
+              <p className="text-xs text-muted-foreground">
+                A read-only database user is preferred. OpenDashboards only reads, but a user that can&apos;t write is safer.
+              </p>
             )}
 
             {secretMode === "plaintext" && (

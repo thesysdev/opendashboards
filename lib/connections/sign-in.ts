@@ -39,8 +39,13 @@ export const signInCallbackUrl = (state: string) => `${appConfig().appOrigin}/ap
 /** How a new connection is used, fixed once added: each member signs in themselves unless it's shared. */
 const sharing = z.enum(["personal", "org"]).default("personal");
 
-/** A new connection: its source, name and sharing, and the source's own settings. */
-const newSchema = z.looseObject({ type: z.enum(CONNECTION_TYPES), name: connectionNameSchema, sharing });
+/** A new connection: its source, name and sharing, the source's own settings, and where to go back to (onboarding), if not Data Connections. */
+const newSchema = z.looseObject({
+  type: z.enum(CONNECTION_TYPES),
+  name: connectionNameSchema,
+  sharing,
+  returnTo: z.string().regex(RETURN_PATH).optional(),
+});
 
 /** A connection that exists, and the dashboard to go back to, if it was started from one. */
 const existingSchema = z.object({ connectionId: z.uuid(), returnTo: z.string().regex(RETURN_PATH).optional() }).strict();
@@ -53,9 +58,9 @@ type Started = Result<{ authorizationUrl: string; /** MCP only: the connection i
 export async function startNewSignIn(scope: Scope, input: unknown, deps: Deps = {}): Promise<Started> {
   const parsed = newSchema.safeParse(input);
   if (!parsed.success) return fromValidation(parsed.error);
-  const { type, name, sharing: sharingOf, ...settings } = parsed.data;
+  const { type, name, sharing: sharingOf, returnTo, ...settings } = parsed.data;
   // MCP: its own sign-in, until it moves here.
-  if (type === "mcp") return startMcpSignIn(scope, { name, sharing: sharingOf, ...settings });
+  if (type === "mcp") return startMcpSignIn(scope, { name, sharing: sharingOf, ...(returnTo && { returnTo }), ...settings });
 
   const source = (deps.sources ?? sourceFor)(type);
   if (!source.signIn) return fail({ code: "validation", message: `${source.label} connects with a key, not by signing in.` });
@@ -68,7 +73,7 @@ export async function startNewSignIn(scope: Scope, input: unknown, deps: Deps = 
       return fail({ code: "name_taken", field: "name", message: `There's already a ${source.label} connection called ${name}. Sign in to it, or pick another name.` });
     }
   }
-  return begin(scope, source.signIn, { connectionId: null, name, sharing: sharingOf, config: config.data }, deps);
+  return begin(scope, source.signIn, { connectionId: null, name, sharing: sharingOf, config: config.data, returnTo }, deps);
 }
 
 /** Starts a sign-in to a connection that exists: as the caller, or for a shared one, as the one everyone runs as. */

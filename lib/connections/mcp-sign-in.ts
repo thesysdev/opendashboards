@@ -48,10 +48,13 @@ export const mcpClientMetadataUrl = () =>
 /** How a new connection is used, fixed once added: each member signs in themselves unless it's shared. */
 const sharing = z.enum(["personal", "org"]).default("personal");
 
+/** Where to go back to after a new connection's sign-in (onboarding), if not Data Connections. */
+const returnTo = z.string().regex(RETURN_PATH).optional();
+
 const startSchema = z.union([
-  z.object({ name: connectionNameSchema, url: z.string(), sharing }).strict(),
+  z.object({ name: connectionNameSchema, url: z.string(), sharing, returnTo }).strict(),
   // A known server: its endpoint comes from the preset, never the browser.
-  z.object({ name: connectionNameSchema, service: z.enum(MCP_SERVICE_KEYS), sharing }).strict(),
+  z.object({ name: connectionNameSchema, service: z.enum(MCP_SERVICE_KEYS), sharing, returnTo }).strict(),
   // Signing in to a connection that exists: as themselves, or (a shared one) as the one everyone runs as.
   z.object({ connectionId: z.uuid(), returnTo: z.string().regex(RETURN_PATH).optional() }).strict(),
 ]);
@@ -102,7 +105,7 @@ export async function startMcpSignIn(
     const settings = mcpConfigSchema.safeParse("service" in parsed.data ? { service: parsed.data.service } : { url: parsed.data.url });
     if (!settings.success) return fromValidation(settings.error);
     ({ url, service: preset } = settings.data);
-    ({ name, sharing: sharingOf } = parsed.data);
+    ({ name, sharing: sharingOf, returnTo } = parsed.data);
     // One connection per server that requires sign-in: everyone signs in to the same one.
     const already = sharingOf === "personal" ? await service.signInConnectionTo(scope, url) : null;
     if (already) {

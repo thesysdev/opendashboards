@@ -91,13 +91,13 @@ export function hostedPlans(stripe: { standard: StripePlan; team: StripePlan }):
       free: {
         name: "Free",
         perSeat: false,
-        entitlements: { editors: { max: 1 }, connections: { max: 3 }, apps: { max: 5 }, viewerRole: { on: false } },
+        entitlements: { editors: { max: 1 }, connections: { max: 3 }, apps: { max: 5 }, viewerRole: { on: true } },
         stripe: null,
       },
       standard: {
         name: "Standard",
         perSeat: false,
-        entitlements: { editors: { max: 1 }, connections: { max: 10 }, apps: { max: 25 }, viewerRole: { on: false } },
+        entitlements: { editors: { max: 1 }, connections: { max: 10 }, apps: { max: 25 }, viewerRole: { on: true } },
         stripe: stripe.standard,
       },
       team: {

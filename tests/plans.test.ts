@@ -36,6 +36,21 @@ const appService = createAppService({ db, gate: plans.gate });
 
 const alice = { id: "alice", email: "alice@example.com" };
 
+/** The same plans with Free's viewer role switched off: how a switch that's off refuses, which no hosted plan does now. */
+const noViewers = createPlans({
+  db,
+  settings: {
+    ...settings,
+    catalog: {
+      ...settings.catalog,
+      free: { name: "Free", perSeat: false, stripe: null, entitlements: { editors: { max: 1 }, connections: { max: 3 }, apps: { max: 5 }, viewerRole: { on: false } } },
+    },
+  },
+  billing,
+  track,
+});
+const noViewersOrgs = createOrgService({ db, gate: noViewers.gate });
+
 async function workspace(): Promise<string> {
   const created = await orgService.create(alice, { name: "Acme" });
   if (!created.ok) throw new Error(created.error.message);
@@ -117,10 +132,16 @@ describe("at a limit", () => {
     expect((await orgService.invite(alice.id, { orgId, email: "bob@example.com", role: "admin" })).ok).toBe(true);
   });
 
-  it("has no viewers without the viewer role", async () => {
+  it("welcomes viewers on Free: they're free and unlimited on every plan", async () => {
     const orgId = await workspace();
-    const invited = await orgService.invite(alice.id, { orgId, email: "vic@example.com", role: "viewer" });
-    expect(invited).toMatchObject({ ok: false, error: { message: "Viewers come with the Team plan. Upgrade to Team in Billing." } });
+    expect(await orgService.invite(alice.id, { orgId, email: "vic@example.com", role: "viewer" })).toMatchObject({ ok: true });
+  });
+
+  it("has no viewers on a plan without the viewer role", async () => {
+    const orgId = await workspace();
+    const invited = await noViewersOrgs.invite(alice.id, { orgId, email: "vic@example.com", role: "viewer" });
+    // Named after the cheapest plan that has them.
+    expect(invited).toMatchObject({ ok: false, error: { message: "Viewers come with the Standard plan. Upgrade to Standard in Billing." } });
   });
 });
 
@@ -206,7 +227,7 @@ describe("analytics", () => {
 
   it("names the switch or view-only that refused, and records nothing for a check nobody asked for", async () => {
     const orgId = await workspace();
-    await orgService.invite(alice.id, { orgId, email: "vic@example.com", role: "viewer" });
+    await noViewersOrgs.invite(alice.id, { orgId, email: "vic@example.com", role: "viewer" });
     expect(track).toHaveBeenLastCalledWith(alice.id, "plan_limit_hit", expect.objectContaining({ limit: "viewerRole", surface: "members" }), orgId);
 
     await addApps(orgId, 6);

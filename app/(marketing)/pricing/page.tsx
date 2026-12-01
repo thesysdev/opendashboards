@@ -40,7 +40,7 @@ const PRICING_FAQS: FaqItem[] = [
     question: "Do guests and viewers cost anything?",
     answer: [
       "No. Guests are people you share an app with by email, like a client or your boss. They can view it but not edit it, and they're free and unlimited on every plan.",
-      "Viewers are members who can see the workspace's apps without being shared each one. They come with Team and Enterprise, also free.",
+      "Viewers are members who can see the workspace's apps without being shared each one. They're free and unlimited on every plan too.",
     ],
   },
   {

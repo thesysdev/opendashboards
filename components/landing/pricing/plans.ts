@@ -32,7 +32,7 @@ export const PLANS: Plan[] = [
     monthly: 0,
     annual: 0,
     unit: "plan",
-    highlights: ["1 editor", "3 data connections", "5 apps", "Limited AI usage", "All data sources", "Unlimited guests"],
+    highlights: ["1 editor", "3 data connections", "5 apps", "Limited AI usage", "All data sources", "Unlimited viewers and guests"],
     cta: { label: "Start for free", href: LINKS.app, external: false },
   },
   {
@@ -59,8 +59,6 @@ export const PLANS: Plan[] = [
       "25 data connections",
       "100 apps",
       "More AI usage per editor",
-      "Free viewers",
-      "Shared connections",
       "Roles and general access",
     ],
     cta: billing("Get Team"),
@@ -131,7 +129,7 @@ export const COMPARISON: { title: string; rows: ComparisonRow[] }[] = [
       {
         label: "Viewers",
         hint: "Members who see the workspace's apps",
-        values: { free: false, standard: false, team: "Unlimited", enterprise: "Unlimited" },
+        values: { free: "Unlimited", standard: "Unlimited", team: "Unlimited", enterprise: "Unlimited" },
       },
     ],
   },
@@ -141,7 +139,7 @@ export const COMPARISON: { title: string; rows: ComparisonRow[] }[] = [
       {
         label: "Shared connections",
         hint: "Connect once, and the whole workspace uses it",
-        values: { free: false, standard: false, team: true, enterprise: true },
+        values: { free: true, standard: true, team: true, enterprise: true },
       },
       {
         label: "Roles and general access",
