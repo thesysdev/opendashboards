@@ -385,6 +385,48 @@ describe("Google Business Profile", () => {
     expect(calls.map((call) => call.body?.arguments?.location_name)).toEqual(["locations/30", "locations/30"]);
   });
 
+  it("reads every page of search keywords and sorts them all before keeping the caller's rows", async () => {
+    // The agent's limit is 200: 250 keywords over 3 pages, the most impressions on the last.
+    const page = (from: number, count: number) =>
+      Array.from({ length: count }, (_, i) => ({ search_keyword: `k${from + i}`, insights_value: { value: String(from + i) } }));
+    const pages = [page(0, 100), page(100, 100), page(200, 50)];
+    const { deps, calls } = fakeComposio(() => {
+      const index = calls.length - 1;
+      return ok({ search_keyword_counts: pages[index], has_more: index < 2, ...(index < 2 && { next_cursor: `c${index + 1}` }) });
+    });
+    googleBusinessDeps.composio = deps;
+    const keywords = tool(googleBusinessSource, "googlebusiness_keywords");
+    const result = (await keywords.execute(business, keywords.parameters.parse({ location: "30", startMonth: "2026-09", endMonth: "2026-10" }), {
+      signal,
+      caller: "agent",
+    })) as QueryResult;
+    expect(calls.map((call) => call.body?.arguments?.cursor ?? null)).toEqual([null, "c1", "c2"]);
+    expect(result.rows).toHaveLength(200);
+    expect(result.rows[0]).toEqual({ keyword: "k249", impressions: 249, below: null });
+    expect(result.truncated).toBe(true);
+  });
+
+  it("warns in our logs when a sign-in has more accounts than are read", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { deps } = fakeComposio((path, init) => {
+        const cursor = JSON.parse(String(init.body ?? "{}")).arguments?.cursor ?? "c0";
+        if (path.endsWith("/GOOGLE_BUSINESS_PROFILE_GET_ACCOUNTS")) {
+          const n = Number(cursor.slice(1));
+          return ok({ accounts: Array.from({ length: 20 }, (_, i) => ({ name: `accounts/${n * 20 + i}` })), has_more: true, next_cursor: `c${n + 1}` });
+        }
+        return ok({ locations: [], has_more: false });
+      });
+      googleBusinessDeps.composio = deps;
+      const locations = tool(googleBusinessSource, "googlebusiness_locations");
+      await locations.execute(business, locations.parameters.parse({}), { signal, caller: "agent" });
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("googlebusiness.accounts_capped"));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("accounts=200 limit=200"));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("reads search keywords most impressions first, those under Google's threshold last", () => {
     expect(
       toKeywordRows({

@@ -3,6 +3,7 @@ import "server-only";
 import { z } from "zod";
 
 import { config as appConfig } from "@/config";
+import { logWarning } from "@/lib/log";
 
 import { ComposioError, isConfigured, isRecord, type ComposioDeps } from "../composio/client";
 import { composioSignIn } from "../composio/sign-in";
@@ -58,8 +59,16 @@ const ACCOUNT_PAGE = 20;
 const MAX_ACCOUNT_PAGES = 10;
 /** Google's limit for one page of locations. */
 const LOCATION_PAGE = 100;
+/** Google's limit for one page of search keywords. */
+const KEYWORD_PAGE = 100;
+/** Search keywords read at most, to sort: 100 pages. */
+const MAX_KEYWORDS = 10_000;
 
-/** The accounts this sign-in can see (accounts/…): the person's own, and the groups and organizations they manage locations in. */
+/**
+ * The accounts this sign-in can see (accounts/…): the person's own, and the
+ * groups and organizations they manage locations in. Past the cap the rest
+ * are left out, with a warning in our logs: their locations won't list.
+ */
 async function listAccounts(connection: Parameters<typeof runAs>[1], signal: AbortSignal): Promise<string[]> {
   const names: string[] = [];
   let cursor: string | undefined;
@@ -68,8 +77,9 @@ async function listAccounts(connection: Parameters<typeof runAs>[1], signal: Abo
     const body = isRecord(data) ? data : {};
     names.push(...records(body.accounts).map((account) => text(account.name)).filter((name): name is string => name !== null));
     cursor = text(body.next_cursor) ?? undefined;
-    if (body.has_more !== true || !cursor) break;
+    if (body.has_more !== true || !cursor) return names;
   }
+  logWarning("googlebusiness.accounts_capped", { accounts: names.length, limit: ACCOUNT_PAGE * MAX_ACCOUNT_PAGES });
   return names;
 }
 
@@ -342,9 +352,27 @@ const keywordsTool: SourceTool<GoogleBusinessConfig, KeywordsArgs> = {
     truncated: false,
   },
   callers: ["agent", "dashboard"],
-  async execute(connection, { location: place, startMonth, endMonth }, { signal }) {
-    const data = await run(connection, TOOLS.keywords, { location_name: parseLocation(place).location, start_month: startMonth, end_month: endMonth, page_size: 100 }, signal);
-    return { columns: ["keyword", "impressions", "below"], rows: toKeywordRows(data), truncated: isRecord(data) && data.has_more === true };
+  async execute(connection, { location: place, startMonth, endMonth }, { signal, caller }) {
+    // Every page up to the cap, not only the caller's rows: "most impressions first" needs them all to sort.
+    const counts: unknown[] = [];
+    let cursor: string | undefined;
+    let more = false;
+    do {
+      const data = await run(
+        connection,
+        TOOLS.keywords,
+        { location_name: parseLocation(place).location, start_month: startMonth, end_month: endMonth, page_size: KEYWORD_PAGE, ...(cursor && { cursor }) },
+        signal,
+      );
+      const body = isRecord(data) ? data : {};
+      counts.push(...records(body.search_keyword_counts));
+      cursor = text(body.next_cursor) ?? undefined;
+      more = body.has_more === true && cursor !== undefined;
+    } while (more && counts.length < MAX_KEYWORDS);
+    if (more) logWarning("googlebusiness.keywords_capped", { keywords: counts.length, limit: MAX_KEYWORDS });
+    const rows = toKeywordRows({ search_keyword_counts: counts });
+    const max = appConfig().composio.maxRows[caller];
+    return { columns: ["keyword", "impressions", "below"], rows: rows.slice(0, max), truncated: more || rows.length > max };
   },
 };
 
