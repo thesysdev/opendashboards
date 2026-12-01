@@ -72,13 +72,6 @@ const EMPTY: Values = {
   sslMode: "verify-full",
 };
 
-const READ_ONLY_ROLE_SQL = `CREATE ROLE dashboards_reader LOGIN PASSWORD '…';
-GRANT CONNECT ON DATABASE your_db TO dashboards_reader;
-GRANT USAGE ON SCHEMA public TO dashboards_reader;
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO dashboards_reader;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public
-  GRANT SELECT ON TABLES TO dashboards_reader;`;
-
 /** Adds a Postgres connection, or changes an existing one's password. */
 export function PostgresFormDialog(props: Props) {
   const orgId = useWorkspaceId();
@@ -343,18 +336,9 @@ export function PostgresFormDialog(props: Props) {
             )}
 
             {!replacing && (
-              <details className="group rounded-lg border px-3 py-2 text-sm">
-                <summary className="cursor-pointer text-muted-foreground select-none group-open:mb-2">
-                  Use a read-only user (recommended)
-                </summary>
-                <p className="mb-2 text-xs text-muted-foreground">
-                  OpenDashboards only reads, but a user that can&apos;t write is safer. Run this as an admin, then connect
-                  as <code>dashboards_reader</code>:
-                </p>
-                <pre className="overflow-x-auto rounded-md bg-neutral-50 p-2.5 text-[0.6875rem] leading-relaxed">
-                  {READ_ONLY_ROLE_SQL}
-                </pre>
-              </details>
+              <p className="text-xs text-muted-foreground">
+                A read-only database user is preferred. OpenDashboards only reads, but a user that can&apos;t write is safer.
+              </p>
             )}
 
             {secretMode === "plaintext" && (

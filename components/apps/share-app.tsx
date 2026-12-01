@@ -12,11 +12,11 @@ import {
   shareAppWithMemberAction,
   unshareAppWithMemberAction,
 } from "@/app/(app)/apps/actions";
-import { UpgradePrompt, useWorkspacePlan } from "@/components/billing/workspace-plan";
 import { AvatarCircle } from "@/components/shell/avatar-circle";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { trackClient } from "@/lib/analytics-client";
 import type { AppResult } from "@/lib/apps/errors";
 import { appPath } from "@/lib/apps/paths";
 import { useWorkspaceId } from "@/lib/apps/use-workspace";
@@ -63,9 +63,8 @@ export function ShareApp({
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const orgId = useWorkspaceId();
   const nudge = useShareNudge(app.id, dashboardCount);
-  const plan = useWorkspacePlan();
-  const soloPlan = plan !== null && !plan.perSeat && !plan.viewerRole;
   const shareButton = useRef<HTMLButtonElement>(null);
   const added = teammates.filter((teammate) => teammate.access);
   const unshared = app.teamAccess === "private" && !guests.length && !added.length;
@@ -74,13 +73,27 @@ export function ShareApp({
   const showNudge = nudge.pending && !open && unshared && !building;
   const nudgeAt = useBelow(shareButton, showNudge);
 
-  function openDialog(next: boolean) {
+  // Once per app that suggests it: whether the suggestion is seen is the first step of sharing.
+  const shown = useRef(false);
+  useEffect(() => {
+    if (!nudgeAt || shown.current) return;
+    shown.current = true;
+    trackClient("share_nudge_shown", { app_id: app.id }, orgId);
+  }, [nudgeAt, app.id, orgId]);
+
+  function openDialog(next: boolean, from: "button" | "nudge" = "button") {
     if (next) {
       setError(null);
+      if (nudge.pending) trackClient(from === "nudge" ? "share_nudge_clicked" : "share_nudge_bypassed", { app_id: app.id }, orgId);
       // Opening Share answers the suggestion.
       nudge.dismiss();
     }
     setOpen(next);
+  }
+
+  function notNow() {
+    trackClient("share_nudge_dismissed", { app_id: app.id }, orgId);
+    nudge.dismiss();
   }
 
   /** Runs one change. What it shows comes back from the server: the page re-renders with it. */
@@ -104,7 +117,7 @@ export function ShareApp({
 
   return (
     <>
-      <Button ref={shareButton} variant="outline" size="sm" onClick={() => openDialog(true)}>
+      <Button ref={shareButton} size="sm" onClick={() => openDialog(true)}>
         {unshared ? <LockIcon aria-hidden /> : <UsersIcon aria-hidden />}
         Share
       </Button>
@@ -118,15 +131,16 @@ export function ShareApp({
           >
             {/* Points at the Share button above. */}
             <span aria-hidden className="absolute -top-1.5 right-6 size-3 rotate-45 border-t border-l bg-popover" />
-            <div className="flex items-start gap-2">
-              <p className="min-w-0 flex-1 text-sm">Your dashboard is ready. Share it with your workspace or a client.</p>
-              <Button variant="ghost" size="icon-sm" aria-label="Dismiss" onClick={nudge.dismiss} className="-mt-1 -mr-1">
-                <XIcon aria-hidden />
+            <p className="text-sm font-medium">Your dashboard is ready</p>
+            <p className="mt-0.5 text-sm text-muted-foreground">Share it with someone: a client, your team or your manager.</p>
+            <div className="mt-3 flex gap-2">
+              <Button size="sm" onClick={() => openDialog(true, "nudge")}>
+                Share
+              </Button>
+              <Button size="sm" variant="ghost" onClick={notNow}>
+                Not now
               </Button>
             </div>
-            <Button size="sm" className="mt-2" onClick={() => openDialog(true)}>
-              Share
-            </Button>
           </div>
         </Portal.Root>
       )}
@@ -227,10 +241,6 @@ export function ShareApp({
                 <option value="edit">Editor</option>
               </select>
             </div>
-            {/* Free and Standard have one editor and no viewers: nobody else in the workspace to share with yet. */}
-            {soloPlan && (
-              <UpgradePrompt icon={UsersIcon} title="Build together on Team" detail="Add editors and free viewers." action="team" source="sharing" className="mt-2" />
-            )}
           </section>
 
           {error && (
