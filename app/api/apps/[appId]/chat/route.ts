@@ -125,7 +125,14 @@ export const POST = route<Ctx>(async (request, user, { params }) => {
           toolContext: turn,
           stream: true,
         },
-        { signal: request.signal, maxChatCompletions: maxRounds() },
+        {
+          signal: request.signal,
+          maxChatCompletions: maxRounds(),
+          // Every round of the turn carries the thread ID as the Gateway session ID, so the
+          // thread's turns show as one session in the console. threadIdSchema keeps it to 1 to
+          // 128 header-safe characters, and the thread is checked to be this user's above.
+          headers: { "x-thesys-session-id": threadId },
+        },
       );
       runner.on("chunk", (chunk) => translate.chunk(chunk));
       runner.on("message", (message) => translate.message(message));
