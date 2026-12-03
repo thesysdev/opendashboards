@@ -4,9 +4,10 @@ import { config, secrets } from "@/config";
 
 /**
  * Composio's REST API, for the sources that sign in through it (Google Ads,
- * Meta Ads). Composio holds the ad platform's tokens, signed in with its own
- * approved OAuth apps; OpenDashboards holds only which Composio account is
- * whose, and calls Composio's tools on it.
+ * Meta Ads, and Google Analytics and Search Console when signed in rather
+ * than connected with a key). Composio holds the platform's tokens, signed in
+ * with its own approved OAuth apps; OpenDashboards holds only which Composio
+ * account is whose, and calls Composio's tools on it.
  *
  * Only Composio's fixed API host is called, with our project key; redirects
  * are refused. Which tools may run is decided by each source, never here:
@@ -56,8 +57,8 @@ function apiKey(deps: ComposioDeps, toolkit?: ComposioToolkit): string {
 }
 
 /** Whether this deployment can sign in to `toolkit` through Composio: the project key and that toolkit's auth config are set. */
-export function isConfigured(toolkit: ComposioToolkit): boolean {
-  return Boolean(secrets.composioApiKey() && secrets.composioAuthConfig(toolkit));
+export function isConfigured(toolkit: ComposioToolkit, deps: ComposioDeps = {}): boolean {
+  return Boolean((deps.apiKey ?? secrets.composioApiKey()) && (deps.authConfigId ?? secrets.composioAuthConfig(toolkit)));
 }
 
 async function request<T>(
@@ -216,11 +217,18 @@ export async function deleteAccount(connectedAccountId: string, deps: ComposioDe
 }
 
 /**
- * The toolkit version every tool runs at: the one whose tools and arguments
+ * The version each toolkit's tools run at: the one whose tools and arguments
  * were checked. A newer version can rename arguments or change results, so
  * it's adopted on purpose, not by Composio's "latest".
  */
-export const TOOLKIT_VERSION = "20261116_00";
+export const TOOLKIT_VERSIONS: Record<ComposioToolkit, string> = {
+  googleads: "20261116_00",
+  metaads: "20261116_00",
+  google_analytics: "20261125_00",
+  google_search_console: "20261116_00",
+  // Composio doesn't version this toolkit yet: this is its only version.
+  google_business_profile: "00000000_00",
+};
 
 /** Who a tool runs as: one connected account of one Composio user. */
 export type ComposioAccountRef = { composioUserId: string; connectedAccountId: string };
@@ -246,9 +254,9 @@ export async function runTool(
       `/tools/execute/${encodeURIComponent(slug)}`,
       {
         method: "POST",
-        body: { connected_account_id: account.connectedAccountId, user_id: account.composioUserId, version: TOOLKIT_VERSION, arguments: args },
+        body: { connected_account_id: account.connectedAccountId, user_id: account.composioUserId, version: TOOLKIT_VERSIONS[toolkit], arguments: args },
         signal,
-        // Meta builds large insight reports on demand.
+        // Meta builds large insight reports on demand, and GA4 large reports.
         timeoutMs: config().composio.queryTimeoutMs,
       },
       deps,

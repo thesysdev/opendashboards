@@ -3,13 +3,16 @@ import { z } from "zod";
 import { bigqueryConfigSchema } from "@/lib/sources/bigquery/catalog";
 import { CLICKHOUSE_DEFAULT_PORT, clickhouseConfigSchema, clickhousePasswordSchema } from "@/lib/sources/clickhouse/catalog";
 import { ga4ConfigSchema } from "@/lib/sources/ga4/catalog";
+import { ga4v2ConfigSchema } from "@/lib/sources/ga4v2/catalog";
 import { googleAdsConfigSchema } from "@/lib/sources/googleads/catalog";
+import { googleBusinessConfigSchema } from "@/lib/sources/googlebusiness/catalog";
 import { projectIdOfKey, serviceAccountKeySchema } from "@/lib/sources/google/credential";
 import { mcpConfigSchema, mcpKeySchema } from "@/lib/sources/mcp/catalog";
 import { metaAdsConfigSchema } from "@/lib/sources/metaads/catalog";
 import type { McpAuth, McpService } from "@/lib/sources/mcp/services";
 import { MYSQL_DEFAULT_PORT, mysqlConfigSchema, mysqlPasswordSchema, parseMysqlUrl } from "@/lib/sources/mysql/catalog";
 import { searchConsoleConfigSchema } from "@/lib/sources/searchconsole/catalog";
+import { searchConsolev2ConfigSchema } from "@/lib/sources/searchconsolev2/catalog";
 
 /**
  * What the generic connection form asks for, per source. Client-safe. The
@@ -77,6 +80,24 @@ const SERVICE_ACCOUNT_KEY: FieldSpec = {
   description: "Only the account's email and private key are kept, encrypted.",
 };
 
+/** The property a Google Analytics connection reads, with a key or signed in. */
+const GA4_PROPERTY: FieldSpec = {
+  name: "propertyId",
+  label: "Property ID",
+  kind: "text",
+  placeholder: "123456789",
+  description: "In GA4: Admin → Property settings. Numbers only, not the G- measurement ID.",
+};
+
+/** The property a Search Console connection reads, with a key or signed in. */
+const SEARCH_CONSOLE_PROPERTY: FieldSpec = {
+  name: "siteUrl",
+  label: "Property",
+  kind: "text",
+  placeholder: "sc-domain:example.com",
+  description: "As Search Console shows it: sc-domain:example.com for a Domain property, or https://www.example.com/ for a URL prefix.",
+};
+
 const CREATE_SERVICE_ACCOUNT = [
   "In the Google Cloud console: IAM & Admin → Service accounts → Create service account, e.g. dashboards-reader. It needs no project roles.",
   "Open the account → Keys → Add key → Create new key → JSON.",
@@ -101,7 +122,10 @@ function signInOnlyForm(input: { label: string; description: string; placeholder
   };
 }
 
-export const SOURCE_FORMS: Record<"mysql" | "clickhouse" | "bigquery" | "ga4" | "searchconsole" | "googleads" | "metaads" | "mcp", FormSpec> = {
+export const SOURCE_FORMS: Record<
+  "mysql" | "clickhouse" | "bigquery" | "ga4" | "searchconsole" | "googleads" | "metaads" | "ga4v2" | "searchconsolev2" | "googlebusiness" | "mcp",
+  FormSpec
+> = {
   mysql: {
     title: "Connect MySQL",
     description: "OpenDashboards runs read-only queries against your MySQL or MariaDB database to build dashboards.",
@@ -199,13 +223,7 @@ GRANT SELECT ON your_db.* TO dashboards_reader;`,
     description: "OpenDashboards reads reports from your GA4 property, read-only, to build dashboards.",
     fields: [
       { name: "name", label: "Name", kind: "text", placeholder: "Website analytics" },
-      {
-        name: "propertyId",
-        label: "Property ID",
-        kind: "text",
-        placeholder: "123456789",
-        description: "In GA4: Admin → Property settings. Numbers only, not the G- measurement ID.",
-      },
+      GA4_PROPERTY,
     ],
     credential: SERVICE_ACCOUNT_KEY,
     replaceTitle: "Replace key",
@@ -227,13 +245,7 @@ GRANT SELECT ON your_db.* TO dashboards_reader;`,
     description: "OpenDashboards reads your site's Google Search performance, read-only, to build dashboards.",
     fields: [
       { name: "name", label: "Name", kind: "text", placeholder: "Google Search" },
-      {
-        name: "siteUrl",
-        label: "Property",
-        kind: "text",
-        placeholder: "sc-domain:example.com",
-        description: "As Search Console shows it: sc-domain:example.com for a Domain property, or https://www.example.com/ for a URL prefix.",
-      },
+      SEARCH_CONSOLE_PROPERTY,
     ],
     credential: SERVICE_ACCOUNT_KEY,
     replaceTitle: "Replace key",
@@ -263,6 +275,38 @@ GRANT SELECT ON your_db.* TO dashboards_reader;`,
     placeholder: "Meta Ads",
     server: "Facebook",
     config: metaAdsConfigSchema,
+  }),
+  // Signed in with Google, reading one property each, like the legacy forms: Name, Property, then Sign in.
+  ga4v2: {
+    title: "Connect Google Analytics",
+    description: "OpenDashboards reads reports from your GA4 property, read-only, to build dashboards. You sign in with Google.",
+    fields: [{ name: "name", label: "Name", kind: "text", placeholder: "Website analytics", initial: "Google Analytics" }, GA4_PROPERTY],
+    // Never shown or sent: signing in is the only way.
+    credential: { name: "signIn", label: "Sign-in", kind: "password", optional: true },
+    replaceTitle: "Sign in again",
+    replaceAction: "Sign in",
+    secretNoun: "sign-ins",
+    oauth: { after: "propertyId", options: ["oauth"], server: "Google" },
+    schemas: { config: ga4v2ConfigSchema, credential: z.string() },
+  },
+  searchconsolev2: {
+    title: "Connect Search Console",
+    description: "OpenDashboards reads your site's Google Search performance, read-only, to build dashboards. You sign in with Google.",
+    fields: [{ name: "name", label: "Name", kind: "text", placeholder: "Google Search", initial: "Search Console" }, SEARCH_CONSOLE_PROPERTY],
+    // Never shown or sent: signing in is the only way.
+    credential: { name: "signIn", label: "Sign-in", kind: "password", optional: true },
+    replaceTitle: "Sign in again",
+    replaceAction: "Sign in",
+    secretNoun: "sign-ins",
+    oauth: { after: "siteUrl", options: ["oauth"], server: "Google" },
+    schemas: { config: searchConsolev2ConfigSchema, credential: z.string() },
+  },
+  googlebusiness: signInOnlyForm({
+    label: "Google Business Profile",
+    description: "OpenDashboards reads your Business Profile's searches, calls, direction requests and reviews, read-only, to build dashboards. You sign in with Google.",
+    placeholder: "Google Business Profile",
+    server: "Google",
+    config: googleBusinessConfigSchema,
   }),
   mcp: {
     title: "Connect an MCP server",

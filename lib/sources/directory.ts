@@ -32,6 +32,15 @@ function mcp(service: McpServiceKey): CatalogEntry {
 /** The generic MCP connector: any remote server, typed in. */
 export const ANY_MCP_SERVER = source("mcp");
 
+/**
+ * Google Analytics and Search Console with a service account key: kept for
+ * the connections already made with them. New ones sign in with Google.
+ */
+const LEGACY_KEYS = ["ga4", "searchconsole"];
+
+/** Whether a catalog entry is a legacy connector, which isn't offered to someone just starting. */
+export const isLegacyConnector = (key: string) => LEGACY_KEYS.includes(key);
+
 export const CATALOG_CATEGORIES: { key: string; label: string; entries: CatalogEntry[] }[] = [
   {
     key: "databases",
@@ -39,15 +48,21 @@ export const CATALOG_CATEGORIES: { key: string; label: string; entries: CatalogE
     entries: [source("postgres"), source("supabase"), source("neon"), source("mysql"), source("clickhouse"), source("bigquery")],
   },
   { key: "product", label: "Product analytics", entries: [source("posthog"), mcp("amplitude"), mcp("mixpanel")] },
-  { key: "marketing", label: "Web, SEO and marketing", entries: [source("ga4"), source("searchconsole"), source("googleads"), source("metaads")] },
+  { key: "marketing", label: "Web, SEO and marketing", entries: [source("ga4v2"), source("searchconsolev2"), source("googlebusiness"), source("googleads"), source("metaads")] },
   { key: "revenue", label: "Sales and revenue", entries: [mcp("stripe"), mcp("attio")] },
   { key: "support", label: "Support", entries: [mcp("intercom")] },
   { key: "engineering", label: "Engineering", entries: [mcp("linear"), mcp("jira"), mcp("github"), mcp("sentry")] },
+  // Always last. Their blurb says how they connect: their names are the same as the sources that sign in.
+  {
+    key: "legacy",
+    label: "Legacy connectors",
+    entries: LEGACY_KEYS.map((key) => ({ ...source(key), blurb: "With a Google Cloud service account key" })),
+  },
 ];
 
 const ALL = CATALOG_CATEGORIES.flatMap((category) => category.entries);
 
-export const POPULAR_KEYS = ["postgres", "posthog", "ga4", "searchconsole", "mcp:stripe", "mcp:linear"];
+export const POPULAR_KEYS = ["postgres", "posthog", "ga4v2", "searchconsolev2", "mcp:stripe", "mcp:linear"];
 export const POPULAR: CatalogEntry[] = POPULAR_KEYS.map((key) => {
   const entry = ALL.find((candidate) => candidate.key === key);
   if (!entry) throw new Error(`Unknown catalog entry: ${key}`);

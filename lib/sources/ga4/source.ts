@@ -18,7 +18,8 @@ const GA_DATE = /^(\d{4}-\d{2}-\d{2}|today|yesterday|\d{1,4}daysAgo)$/;
 const field = z.string().regex(FIELD_NAME, "Use the API name, e.g. sessionDefaultChannelGroup or customEvent:plan.");
 const filterExpression = z.record(z.string(), z.unknown());
 
-const reportTool: SourceTool<Ga4Config, Ga4Report> = {
+/** Also v2's, run through Composio instead. */
+export const reportTool: SourceTool<Ga4Config, Ga4Report> = {
   name: "ga4_report",
   description:
     "Run a Google Analytics 4 report on the connection's property (the Data API's runReport). Use API names for dimensions " +
@@ -55,7 +56,8 @@ const reportTool: SourceTool<Ga4Config, Ga4Report> = {
     runGa4Report(target(connection), report, appConfig().googleAnalytics.maxRows[caller], signal),
 };
 
-const fieldsTool: SourceTool<Ga4Config, { kind?: "dimension" | "metric"; search?: string }> = {
+/** Also v2's, run through Composio instead. */
+export const fieldsTool: SourceTool<Ga4Config, { kind?: "dimension" | "metric"; search?: string }> = {
   name: "ga4_fields",
   description: "The dimensions and metrics this GA4 property offers, with API names, including its custom dimensions and metrics. Filter by kind or a search term.",
   parameters: z.object({

@@ -34,7 +34,7 @@ export type Ga4Report = {
   limit?: number;
 };
 
-type ReportResponse = {
+export type ReportResponse = {
   dimensionHeaders?: { name: string }[];
   metricHeaders?: { name: string; type?: string }[];
   rows?: { dimensionValues?: { value?: string }[]; metricValues?: { value?: string }[] }[];
@@ -81,37 +81,49 @@ export function toReportResult(response: ReportResponse, maxRows: number): Query
   };
 }
 
+/** A runReport request body: one row past `maxRows`, so a cut-off result says so. Shared by the key and the sign-in. */
+export function reportBody(report: Ga4Report, maxRows: number) {
+  return {
+    dateRanges: [{ startDate: report.startDate, endDate: report.endDate }],
+    dimensions: (report.dimensions ?? []).map((name) => ({ name })),
+    metrics: report.metrics.map((name) => ({ name })),
+    dimensionFilter: report.dimensionFilter,
+    metricFilter: report.metricFilter,
+    orderBys: report.orderBys?.map((order) =>
+      order.metric ? { metric: { metricName: order.metric }, desc: order.desc ?? false } : { dimension: { dimensionName: order.dimension }, desc: order.desc ?? false },
+    ),
+    limit: Math.min(report.limit ?? maxRows, maxRows) + 1,
+  };
+}
+
 /** Runs one report and returns at most `maxRows` rows. */
 export async function runGa4Report(target: Target, report: Ga4Report, maxRows: number, signal?: AbortSignal) {
   const response = await googleRequest<ReportResponse>(target.credential, GA4_SCOPE, `${API}/properties/${target.propertyId}:runReport`, {
     method: "POST",
-    body: {
-      dateRanges: [{ startDate: report.startDate, endDate: report.endDate }],
-      dimensions: (report.dimensions ?? []).map((name) => ({ name })),
-      metrics: report.metrics.map((name) => ({ name })),
-      dimensionFilter: report.dimensionFilter,
-      metricFilter: report.metricFilter,
-      orderBys: report.orderBys?.map((order) =>
-        order.metric ? { metric: { metricName: order.metric }, desc: order.desc ?? false } : { dimension: { dimensionName: order.dimension }, desc: order.desc ?? false },
-      ),
-      limit: Math.min(report.limit ?? maxRows, maxRows) + 1,
-    },
+    body: reportBody(report, maxRows),
     signal: signalFor(signal),
   });
   return toReportResult(response, maxRows);
 }
 
-type MetadataResponse = {
+export type MetadataResponse = {
   dimensions?: { apiName: string; uiName?: string; category?: string; customDefinition?: boolean }[];
   metrics?: { apiName: string; uiName?: string; category?: string; type?: string; customDefinition?: boolean }[];
 };
 
+export type FieldOptions = { kind?: "dimension" | "metric"; search?: string };
+
 /** The dimensions and metrics this property offers, custom ones included, optionally filtered. */
-export async function listGa4Fields(target: Target, options: { kind?: "dimension" | "metric"; search?: string }, signal?: AbortSignal): Promise<QueryResult> {
+export async function listGa4Fields(target: Target, options: FieldOptions, signal?: AbortSignal): Promise<QueryResult> {
   const response = await googleRequest<MetadataResponse>(target.credential, GA4_SCOPE, `${API}/properties/${target.propertyId}/metadata`, {
     method: "GET",
     signal: signalFor(signal),
   });
+  return toFieldsResult(response, options);
+}
+
+/** A metadata response as rows, filtered by kind and search term. Shared by the key and the sign-in. */
+export function toFieldsResult(response: MetadataResponse, options: FieldOptions): QueryResult {
   const search = options.search?.toLowerCase();
   const all = [
     ...(options.kind === "metric" ? [] : (response.dimensions ?? []).map((field) => ({ kind: "dimension", ...field }))),
@@ -128,7 +140,10 @@ export async function listGa4Fields(target: Target, options: { kind?: "dimension
   return { columns: ["kind", "apiName", "uiName", "category", "custom"], rows, truncated: all.length > limit };
 }
 
-/** Checks the account can read the property: active users over the last week. */
+/** The check that the account can read the property: active users over the last week. */
+export const TEST_REPORT: Ga4Report = { startDate: "7daysAgo", endDate: "yesterday", metrics: ["activeUsers"] };
+
+/** Checks the account can read the property. */
 export async function testGa4(target: Target): Promise<void> {
-  await runGa4Report(target, { startDate: "7daysAgo", endDate: "yesterday", metrics: ["activeUsers"] }, 1);
+  await runGa4Report(target, TEST_REPORT, 1);
 }

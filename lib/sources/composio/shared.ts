@@ -67,7 +67,7 @@ export async function checkAccount(toolkit: ComposioToolkit, account: ComposioAc
  */
 export async function runAs(
   toolkit: ComposioToolkit,
-  connection: OpenConnection<ComposioSignInConfig>,
+  connection: OpenConnection<unknown>,
   slug: string,
   args: Record<string, unknown>,
   signal: AbortSignal,
@@ -87,15 +87,15 @@ export async function runAs(
 }
 
 /**
- * The user-facing error for a Composio failure of one source (its type and
- * catalog label). Only its own: an error that doesn't say which source it's
- * from isn't claimed.
+ * The user-facing error for a Composio failure of one source (the toolkit it
+ * signs in through, and its catalog label). Only its own: an error that
+ * doesn't say which toolkit it's from isn't claimed.
  */
 export function composioToError(
-  { type, label }: { type: ComposioToolkit; label: string },
+  { toolkit, label }: { toolkit: ComposioToolkit; label: string },
   error: unknown,
 ): { error: SourceError; status: "invalid" | "unavailable" } | null {
-  if (!(error instanceof ComposioError) || error.toolkit !== type) return null;
+  if (!(error instanceof ComposioError) || error.toolkit !== toolkit) return null;
   const unavailable = (code: string, message: string) => ({ status: "unavailable" as const, error: { code, message } });
   switch (error.code) {
     case "not_configured":

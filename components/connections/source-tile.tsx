@@ -1,6 +1,7 @@
 import { DatabaseIcon } from "lucide-react";
 import {
   siClickhouse,
+  siGoogle,
   siGoogleads,
   siGoogleanalytics,
   siGooglebigquery,
@@ -46,6 +47,8 @@ const LOGOS: Record<string, SimpleIcon> = {
   MX: siMixpanel,
   IC: siIntercom,
   GD: siGoogleads,
+  // No Business Profile mark in simple-icons: Google's own.
+  GB: siGoogle,
   MA: siMeta,
 };
 

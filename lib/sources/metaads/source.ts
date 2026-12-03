@@ -186,6 +186,6 @@ export const metaAdsSource: ConnectionSource<MetaAdsConfig> = {
   available: () => isConfigured(metaAdsCatalog.type),
   release: (credential) => releaseAccount(credential, metaAdsDeps.composio),
   signIn: composioSignIn("metaads", () => metaAdsDeps.composio),
-  toError: (error) => composioToError(metaAdsCatalog, error),
+  toError: (error) => composioToError({ toolkit: "metaads", label: metaAdsCatalog.label }, error),
   tools: [insightsTool, accountsTool, campaignsTool],
 };

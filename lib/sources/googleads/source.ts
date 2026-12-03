@@ -175,6 +175,6 @@ export const googleAdsSource: ConnectionSource<GoogleAdsConfig> = {
   available: () => isConfigured(googleAdsCatalog.type),
   release: (credential) => releaseAccount(credential, googleAdsDeps.composio),
   signIn: composioSignIn("googleads", () => googleAdsDeps.composio),
-  toError: (error) => composioToError(googleAdsCatalog, error),
+  toError: (error) => composioToError({ toolkit: "googleads", label: googleAdsCatalog.label }, error),
   tools: [queryTool, accountsTool, fieldsTool],
 };

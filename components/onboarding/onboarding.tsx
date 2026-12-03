@@ -12,6 +12,7 @@ import { SourceFormDialog } from "@/components/connections/source-form-dialog";
 import { SourceTile } from "@/components/connections/source-tile";
 import { Button } from "@/components/ui/button";
 import type { SourceOption } from "@/lib/sources/catalog";
+import { isLegacyConnector } from "@/lib/sources/directory";
 import { cn } from "@/lib/utils";
 
 import { DISCOVERY_PROMPT } from "./discovery-prompt";
@@ -275,7 +276,8 @@ function DataStep({
       <section>
         <Label>{hasData ? "Or connect another source" : "Connect a source"}</Label>
         <ul className="grid gap-3 sm:grid-cols-2">
-          {sources.map((source) => (
+          {/* Legacy connectors are kept for connections already made with them: new people start with the current ones. */}
+          {sources.filter((source) => !isLegacyConnector(source.key)).map((source) => (
             <li key={source.key}>
               <button
                 type="button"
@@ -348,10 +350,11 @@ function DataStep({
       <SourceFormDialog {...dialog} type="mysql" open={adding?.type === "mysql"} />
       <SourceFormDialog {...dialog} type="clickhouse" open={adding?.type === "clickhouse"} />
       <SourceFormDialog {...dialog} type="bigquery" open={adding?.type === "bigquery"} />
-      <SourceFormDialog {...dialog} type="ga4" open={adding?.type === "ga4"} />
-      <SourceFormDialog {...dialog} type="searchconsole" open={adding?.type === "searchconsole"} />
       <SourceFormDialog {...dialog} type="googleads" open={adding?.type === "googleads"} />
       <SourceFormDialog {...dialog} type="metaads" open={adding?.type === "metaads"} />
+      <SourceFormDialog {...dialog} type="googlebusiness" open={adding?.type === "googlebusiness"} />
+      <SourceFormDialog {...dialog} type="ga4v2" open={adding?.type === "ga4v2"} />
+      <SourceFormDialog {...dialog} type="searchconsolev2" open={adding?.type === "searchconsolev2"} />
       <SourceFormDialog {...dialog} type="mcp" open={adding?.type === "mcp"} />
       {/* Keyed by flavor so each opens with its own defaults. */}
       <PostgresFormDialog

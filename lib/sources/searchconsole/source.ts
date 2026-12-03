@@ -23,7 +23,8 @@ const target = (connection: { config: SearchConsoleConfig; credential: string })
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-const queryTool: SourceTool<SearchConsoleConfig, SearchAnalyticsQuery> = {
+/** Also v2's, run through Composio instead. */
+export const queryTool: SourceTool<SearchConsoleConfig, SearchAnalyticsQuery> = {
   name: "searchconsole_query",
   description:
     "Google Search performance for the connection's Search Console property: clicks, impressions, ctr (a fraction, 0.05 = 5%) " +

@@ -57,6 +57,13 @@
       "when": 1795596304888,
       "tag": "0007_ads_sources",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796114608032,
+      "tag": "0008_google_sign_in_sources",
+      "breakpoints": true
     }
   ]
 }
