@@ -33,8 +33,8 @@ importers:
         specifier: 0.20.1
         version: 0.20.1(@openuidev/react-headless@0.20.1(react@19.3.0)(zustand@4.5.7(@types/react@19.3.0)(immer@11.2.9)(react@19.3.0)))(@openuidev/react-lang@1.2.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(zod@4.6.7))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(csstype@3.2.3)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(zod@4.6.7)(zustand@4.5.7(@types/react@19.3.0)(immer@11.2.9)(react@19.3.0))
       '@openuidev/server':
-        specifier: 0.6.0
-        version: 0.6.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(openai@7.53.0(@aws-sdk/credential-provider-node@3.972.94)(@smithy/signature-v4@5.7.5)(undici@7.25.0)(zod@4.6.7))(zod@4.6.7)
+        specifier: 0.8.0
+        version: 0.8.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(openai@7.53.0(@aws-sdk/credential-provider-node@3.972.94)(@smithy/signature-v4@5.7.5)(undici@7.25.0)(zod@4.6.7))(zod@4.6.7)
       '@vercel/functions':
         specifier: ^3.11.0
         version: 3.11.0(@aws-sdk/credential-provider-web-identity@3.972.88)
@@ -1271,6 +1271,15 @@ packages:
       '@modelcontextprotocol/sdk':
         optional: true
 
+  '@openuidev/lang-core@1.3.0':
+    resolution: {integrity: sha512-vaCeGPUb5++Vqc4LBf0HlACLH/i5xGwKDFyFr8soFG8Pje45H0NzFQKFfzHHlTFmAL91phOS7Jm/AITvWLUa7Q==}
+    peerDependencies:
+      '@modelcontextprotocol/sdk': '>=1.0.0'
+      zod: ^3.25.0 || ^4.0.0
+    peerDependenciesMeta:
+      '@modelcontextprotocol/sdk':
+        optional: true
+
   '@openuidev/observability@0.0.4':
     resolution: {integrity: sha512-4fjIrWu3TqTlfDE/m7cG10CH1vV7wQk5GPwMOmXeF9vJtkg92dg4Bdk3AjKgud7H7Xypwwjgt52VcLGZCE2CJQ==}
 
@@ -1335,8 +1344,8 @@ packages:
       zod: ^3.25.0 || ^4.0.0
       zustand: ^4.5.5
 
-  '@openuidev/server@0.6.0':
-    resolution: {integrity: sha512-HPYjXL//SKgaytWpOGRaAHY/g9Bw2y3enoAGC+jCJOAa+iXP4+Mi43Dg75Ncba6TVkcs4sSb19nDytBaH8fi5Q==}
+  '@openuidev/server@0.8.0':
+    resolution: {integrity: sha512-pRMx6huPmvm8/bdHv7t8DuesxsLIKYiCXjcwV8Qb+CyyWmP79qOmZu2KGPAgrRK1f90OyX/o9+M7O0CGwvVunQ==}
     engines: {node: '>=18'}
     peerDependencies:
       '@langchain/core': ^1.2.3
@@ -7040,6 +7049,12 @@ snapshots:
     optionalDependencies:
       '@modelcontextprotocol/sdk': 1.32.2(zod@4.6.7)
 
+  '@openuidev/lang-core@1.3.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7)':
+    dependencies:
+      zod: 4.6.7
+    optionalDependencies:
+      '@modelcontextprotocol/sdk': 1.32.2(zod@4.6.7)
+
   '@openuidev/observability@0.0.4': {}
 
   '@openuidev/react-components@0.0.5(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(csstype@3.2.3)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(zod@4.6.7)(zustand@4.5.7(@types/react@19.3.0)(immer@11.2.9)(react@19.3.0))':
@@ -7164,9 +7179,9 @@ snapshots:
       - csstype
       - supports-color
 
-  '@openuidev/server@0.6.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(openai@7.53.0(@aws-sdk/credential-provider-node@3.972.94)(@smithy/signature-v4@5.7.5)(undici@7.25.0)(zod@4.6.7))(zod@4.6.7)':
+  '@openuidev/server@0.8.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(openai@7.53.0(@aws-sdk/credential-provider-node@3.972.94)(@smithy/signature-v4@5.7.5)(undici@7.25.0)(zod@4.6.7))(zod@4.6.7)':
     dependencies:
-      '@openuidev/lang-core': 1.2.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7)
+      '@openuidev/lang-core': 1.3.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7)
     optionalDependencies:
       '@modelcontextprotocol/sdk': 1.32.2(zod@4.6.7)
       openai: 7.53.0(@aws-sdk/credential-provider-node@3.972.94)(@smithy/signature-v4@5.7.5)(undici@7.25.0)(zod@4.6.7)
