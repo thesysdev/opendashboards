@@ -200,14 +200,17 @@ export async function getAccount(
 }
 
 /**
- * Lets go of a connected account: revokes its tokens at the ad platform
- * (best effort: not every platform supports it), then deletes it from
- * Composio. For a sign-in that didn't finish, a sign-out, a sign-in replaced,
- * or a connection removed.
+ * Lets go of a connected account: deletes it, with its tokens, from Composio.
+ * For a sign-in that didn't finish, a sign-out, a sign-in replaced, or a
+ * connection removed.
+ *
+ * Never revoked at the platform: a revoke takes back the person's whole grant
+ * to Composio's app, not one account's tokens, so it would also sign out
+ * every other account they made with it (the sign-in replacing this one,
+ * their other connections).
  */
 export async function deleteAccount(connectedAccountId: string, deps: ComposioDeps = {}): Promise<void> {
   const path = `/connected_accounts/${encodeURIComponent(connectedAccountId)}`;
-  await request(`${path}/revoke`, { method: "POST", body: {} }, deps).catch(() => {});
   try {
     await request(path, { method: "DELETE" }, deps);
   } catch (error) {
