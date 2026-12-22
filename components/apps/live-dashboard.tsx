@@ -50,7 +50,7 @@ export function LiveDashboard({
         appId={appId}
         dashboard={dashboard}
         readOnly={readOnly}
-        actions={readOnly ? undefined : <LiveArtifactRenderer.ProvenanceToggle />}
+        actions={<DashboardActions sources={!readOnly} />}
       />
     </DashboardView>
   );
@@ -73,14 +73,24 @@ export function NewDashboard({
 }) {
   return (
     <DashboardView response={response} heading={!dashboard} sources>
-      {dashboard && <DashboardTitle appId={appId} dashboard={dashboard} actions={<LiveArtifactRenderer.ProvenanceToggle />} />}
+      {dashboard && <DashboardTitle appId={appId} dashboard={dashboard} actions={<DashboardActions sources />} />}
     </DashboardView>
+  );
+}
+
+/** By the title: Sources, for an editor, and Refresh, which runs the dashboard's queries again. */
+function DashboardActions({ sources }: { sources: boolean }) {
+  return (
+    <>
+      {sources && <LiveArtifactRenderer.ProvenanceToggle />}
+      <LiveArtifactRenderer.RefreshButton />
+    </>
   );
 }
 
 /**
  * `children` sit above the dashboard, inside the renderer's chrome, so they can hold its Sources
- * button. `sources`: inspect mode, the Sources popover and the All sources menu are on.
+ * and Refresh buttons. `sources`: inspect mode, the Sources popover and the All sources menu are on.
  */
 function DashboardView({
   id,
@@ -142,8 +152,8 @@ function DashboardView({
           {children}
           <LiveArtifactRenderer.Content className="h-full">
             <LiveArtifactRenderer.Pending heading={heading} />
-            {/* "Loading data…" at the bottom of what's visible; a build's feed takes its place. */}
-            <LiveArtifactRenderer.Loading />
+            {/* With a title above, its Refresh button says "Loading data…" instead. */}
+            {!children && <LiveArtifactRenderer.Loading />}
             <LiveArtifactRenderer.Error />
             {sources && <LiveArtifactRenderer.Provenance describeSource={describeSource} />}
           </LiveArtifactRenderer.Content>
