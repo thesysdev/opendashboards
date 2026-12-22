@@ -9,7 +9,7 @@ import { createDatabase } from "@/lib/db";
 import { apps, connectionSignIns, dataConnections, pendingSignIns } from "@/lib/db/schema";
 import { plaintextSecretBox } from "@/lib/secrets/plaintext";
 import { ComposioError, createSignInLink, deleteAccount, runTool, type ComposioDeps } from "@/lib/sources/composio/client";
-import { composioToError, flattenRows, readComposioCredential, runAs, writeComposioCredential } from "@/lib/sources/composio/shared";
+import { checkAccount, composioToError, flattenRows, readComposioCredential, runAs, writeComposioCredential } from "@/lib/sources/composio/shared";
 import { gaqlSchema, googleAdsDeps, googleAdsSource, withLimit } from "@/lib/sources/googleads/source";
 import { googleAdsCatalog } from "@/lib/sources/googleads/catalog";
 import { metaAdsCatalog } from "@/lib/sources/metaads/catalog";
@@ -478,11 +478,8 @@ describe("signing in through Composio", () => {
     expect(gone.signIns.map(({ type, signIn }) => [type, signIn.connectionId])).toEqual([["googleads", finished.data.id]]);
     await service.releaseDeleted(gone);
 
-    // Revoked at the platform, then deleted from Composio.
-    expect(composio.calls.map(({ method, path }) => `${method} ${path.replace("/api/v3.1", "")}`)).toEqual([
-      "POST /connected_accounts/ca_new/revoke",
-      "DELETE /connected_accounts/ca_new",
-    ]);
+    // Deleted from Composio, never revoked at the platform.
+    expect(composio.calls.map(({ method, path }) => `${method} ${path.replace("/api/v3.1", "")}`)).toEqual(["DELETE /connected_accounts/ca_new"]);
     expect(await db.select().from(connectionSignIns)).toEqual([]);
   });
 
@@ -566,6 +563,8 @@ describe("whose Google Ads or Meta Ads sign-in a query runs as", () => {
   let toolkit: "googleads" | "metaads" = "googleads";
   let accounts = new Map<string, { user_id: string; toolkit: string }>();
   let deleted: string[] = [];
+  // As at Google or Meta: revoking one account's token takes back the person's whole grant to the app.
+  let grantRevoked = false;
   const composio = fakeComposio((path, init) => {
     const id = path.split("/").at(-1) ?? "";
     if (path.endsWith("/connected_accounts/link")) {
@@ -577,9 +576,13 @@ describe("whose Google Ads or Meta Ads sign-in a query runs as", () => {
       deleted.push(id);
       return { body: {} };
     }
-    if (path.endsWith("/revoke")) return { body: {} };
+    if (path.endsWith("/revoke")) {
+      grantRevoked = true;
+      return { body: {} };
+    }
     const account = accounts.get(id);
-    return account ? { body: { id, status: "ACTIVE", user_id: account.user_id, toolkit: { slug: account.toolkit } } } : { status: 404, body: {} };
+    const status = grantRevoked ? "REVOKED" : "ACTIVE";
+    return account ? { body: { id, status, user_id: account.user_id, toolkit: { slug: account.toolkit } } } : { status: 404, body: {} };
   });
   const deps = { service };
 
@@ -602,6 +605,7 @@ describe("whose Google Ads or Meta Ads sign-in a query runs as", () => {
   beforeEach(async () => {
     accounts = new Map();
     deleted = [];
+    grantRevoked = false;
     await db.execute(sql`TRUNCATE ${apps}, ${dataConnections}, ${pendingSignIns} CASCADE`);
     await seedWorkspaces(db, ["ads-ada", "ads-eddie", "ads-val", "ads-gus"]);
     team = await seedTeam(db, "Ads Co", { "ads-ada": "admin", "ads-eddie": "editor", "ads-val": "viewer" });
@@ -682,6 +686,19 @@ describe("whose Google Ads or Meta Ads sign-in a query runs as", () => {
       expect(await runsAs("ads-gus", id, { appId: app.data.id })).toBe(holders);
       // Only through the app: a guest isn't in the workspace.
       expect(await runsAs("ads-gus", id)).toBeNull();
+    });
+
+    it("signing in again to a connection keeps the new sign-in working: the one it replaces is deleted, never revoked", async () => {
+      const { id, accountId: first } = await signIn("ads-ada", { sharing: "personal" });
+      const again = await signIn("ads-ada", { connectionId: id });
+      expect(again.id).toBe(id);
+      expect(deleted).toEqual([first]);
+
+      const opened = await service.open("ads-ada", id, toolkit, { orgId: team });
+      if (!opened) throw new Error("not opened");
+      expect(readComposioCredential(opened.credential).connectedAccountId).toBe(again.accountId);
+      await expect(checkAccount(toolkit, readComposioCredential(opened.credential), composio.deps)).resolves.toBeUndefined();
+      expect(composio.calls.filter(({ path }) => path.endsWith("/revoke"))).toEqual([]);
     });
 
     it("a viewer can't start a new connection, and the Composio account it made is let go", async () => {
