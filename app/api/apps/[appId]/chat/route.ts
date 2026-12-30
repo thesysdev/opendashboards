@@ -4,16 +4,16 @@ import { APIError } from "openai";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
 
 import { track } from "@/lib/analytics";
-import { agentTools, getGateway, maxRounds, model, SYSTEM_PROMPT, type TurnContext } from "@/lib/agent";
+import { getGateway, maxRounds, model, systemPrompt } from "@/lib/agent";
 import { createAgUiTranslator, sse } from "@/lib/agent/ag-ui";
-import { DASHBOARD_STARTED } from "@/lib/agent/events";
+import { DASHBOARD_FINISHED, DASHBOARD_STARTED } from "@/lib/agent/events";
 import { chatBodySchema, VIEWING_DASHBOARD } from "@/lib/agent/messages";
+import { chatTools, type TurnContext } from "@/lib/agent/tools";
 import { getAppService, getThreadService } from "@/lib/apps";
 import { getDb } from "@/lib/db";
 import { decide } from "@/lib/orgs/policy";
 import { getGate } from "@/lib/plans";
-import { getDashboardService, getOpenUI } from "@/lib/dashboards";
-import { appGroups } from "@/lib/dashboards/cloud";
+import { getOpenUI } from "@/lib/dashboards";
 import { HttpError, readJson, route } from "@/lib/http";
 import { addLogContext, logError } from "@/lib/log";
 import { count } from "@/lib/metrics";
@@ -66,35 +66,12 @@ export const POST = route<Ctx>(async (request, user, { params }) => {
 
   // What's on screen, if it's one of this app's dashboards: "this dashboard" means that one.
   const viewingId = context?.find((entry) => entry.description === VIEWING_DASHBOARD)?.value;
-  const viewing = viewingId
-    ? (await getDashboardService().list(user.id, appId)).find((row) => row.artifactId === viewingId)
-    : undefined;
-  const system: ChatCompletionMessageParam[] = [{ role: "system", content: SYSTEM_PROMPT }];
-  // The data sources the user put in this app: the agent works from these unless asked otherwise.
-  if (app.connections.length) {
-    const list = app.connections.map((connection) => `${connection.name} (${connection.type}, id ${connection.id})`).join("; ");
-    system.push({
-      role: "system",
-      content: `This app's data sources: ${list}. Use these unless the user asks for another of their connections.`,
-    });
-  }
-  if (viewing) {
-    system.push({
-      role: "system",
-      content: `The user is looking at the dashboard "${viewing.title}" (id ${viewing.artifactId}). "This dashboard" means that one.`,
-    });
-  }
+  const viewing = app.dashboards.find((row) => row.artifactId === viewingId);
+  const system: ChatCompletionMessageParam[] = [{ role: "system", content: systemPrompt({ ...app, viewing }) }];
 
   const encoder = new TextEncoder();
-  // Whoever builds here can change the app, so Cloud is told they hold its edit group.
-  const turn: TurnContext = {
-    userId: user.id,
-    groupIds: [appGroups(appId).edit],
-    appId,
-    orgId: app.orgId,
-    signal: request.signal,
-    dashboards: [],
-  };
+  // In this app's workspace only: what's in a query's results can't send the agent anywhere else.
+  const turn: TurnContext = { actor: { userId: user.id, email: user.email, within: app.orgId }, signal: request.signal, dashboards: [] };
 
   const startedAt = Date.now();
   const trackTurn = (outcome: string, cause: string, turnMessages: ChatCompletionMessageParam[]) => {
@@ -114,14 +91,16 @@ export const POST = route<Ctx>(async (request, user, { params }) => {
     async start(controller) {
       const emit = (event: BaseEvent) => controller.enqueue(encoder.encode(sse(event)));
       const translate = createAgUiTranslator(emit);
-      turn.onDashboardStarted = (started) => emit({ type: EventType.CUSTOM, name: DASHBOARD_STARTED, value: started } as BaseEvent);
+      const custom = (name: string) => (value: unknown) => emit({ type: EventType.CUSTOM, name, value } as BaseEvent);
+      turn.onDashboardStarted = custom(DASHBOARD_STARTED);
+      turn.onDashboardFinished = custom(DASHBOARD_FINISHED);
       emit({ type: EventType.RUN_STARTED, threadId, runId } as BaseEvent);
 
       const runner = getGateway().chat.completions.runTools(
         {
           model: model(),
           messages: [...system, ...history, message],
-          tools: agentTools(),
+          tools: chatTools(),
           toolContext: turn,
           stream: true,
         },

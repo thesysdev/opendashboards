@@ -34,7 +34,7 @@ type Props = {
   secretMode: SecretMode;
 } & (
   | { mode: "create"; /** Called with the new connection's id once it's saved. */ onCreated?: (id: string) => void }
-  | { mode: "replace"; connection: ExistingConnection }
+  | { mode: "replace"; connection: ExistingConnection; /** Called once the new key or password is saved. */ onSaved?: () => void }
 );
 
 type Values = { name: string; hostKind: HostKind; projectId: string; apiKey: string };
@@ -106,6 +106,7 @@ export function PostHogFormDialog(props: Props) {
         toast.success(replacing ? "Key replaced" : `Connected to ${values.name.trim()}`);
         onOpenChange(false);
         reset();
+        if (props.mode === "replace") props.onSaved?.();
         if (props.mode === "create" && result.data && "id" in result.data && typeof result.data.id === "string") {
           props.onCreated?.(result.data.id);
         }

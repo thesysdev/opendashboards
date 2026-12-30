@@ -49,7 +49,7 @@ type Props = {
       /** Called with the new connection's id once it's saved. */
       onCreated?: (id: string) => void;
     }
-  | { mode: "replace"; connection: { id: string; name: string } }
+  | { mode: "replace"; connection: { id: string; name: string }; /** Called once the new key or password is saved. */ onSaved?: () => void }
 );
 
 type Values = {
@@ -195,6 +195,7 @@ export function PostgresFormDialog(props: Props) {
         showConnectionWarnings(result.data?.warnings);
         onOpenChange(false);
         reset();
+        if (props.mode === "replace") props.onSaved?.();
         if (props.mode === "create" && result.data && "id" in result.data && typeof result.data.id === "string") {
           props.onCreated?.(result.data.id);
         }

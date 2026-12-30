@@ -12,6 +12,8 @@ const baseConfig: NextConfig = {
   experimental: {
     agentFeedback: true,
   },
+  // Read from disk by lib/skills: not something a bundler can see.
+  outputFileTracingIncludes: { "/api/apps/*/chat": ["./lib/skills/**/SKILL.md"], "/mcp": ["./lib/skills/**/SKILL.md"] },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

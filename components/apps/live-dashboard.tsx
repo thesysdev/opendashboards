@@ -1,7 +1,6 @@
 "use client";
 
 import { LiveArtifactRenderer } from "@openuidev/react-ui/cloud";
-import { library } from "@openuidev/dashboard-library";
 import { useRouter } from "next/navigation";
 import { useCallback, useRef } from "react";
 
@@ -9,6 +8,7 @@ import { describeSource } from "@/lib/dashboards/describe-source";
 import { SIGN_IN_LOST_HEADER } from "@/lib/dashboards/sign-in-lost";
 
 import { useDashboardResponse } from "./app-workspace";
+import { DashboardReport, reportingLibrary, useDashboardReport } from "./dashboard-report";
 import { DashboardTitle } from "./dashboard-title";
 
 type InterpreterRequest = { id: string; version?: string; name: string; arguments: Record<string, unknown> };
@@ -45,7 +45,7 @@ export function LiveDashboard({
 }) {
   const response = useDashboardResponse(dashboard.artifactId);
   return (
-    <DashboardView id={dashboard.artifactId} response={response} sources={!readOnly}>
+    <DashboardView id={dashboard.artifactId} dashboardId={dashboard.id} response={response} sources={!readOnly}>
       <DashboardTitle
         appId={appId}
         dashboard={dashboard}
@@ -72,7 +72,7 @@ export function NewDashboard({
   response?: string;
 }) {
   return (
-    <DashboardView response={response} heading={!dashboard} sources>
+    <DashboardView dashboardId={dashboard?.id} response={response} heading={!dashboard} sources>
       {dashboard && <DashboardTitle appId={appId} dashboard={dashboard} actions={<DashboardActions sources />} />}
     </DashboardView>
   );
@@ -94,12 +94,15 @@ function DashboardActions({ sources }: { sources: boolean }) {
  */
 function DashboardView({
   id,
+  dashboardId,
   response,
   heading = false,
   sources = false,
   children,
 }: {
   id?: string;
+  /** OpenDashboards' own id for it, once it has one. */
+  dashboardId?: string;
   response?: string;
   /** No title above it yet: the pending loader draws one. */
   heading?: boolean;
@@ -107,6 +110,7 @@ function DashboardView({
   children?: React.ReactNode;
 }) {
   const router = useRouter();
+  const report = useDashboardReport(dashboardId);
   // Once per dashboard: a failed query may have just found a sign-in expired, which
   // marks its connection on the server. Refreshing the page's data shows the banner.
   const refreshed = useRef(false);
@@ -134,31 +138,34 @@ function DashboardView({
   return (
     // The renderer takes the height under the title, so the pending loader fills it; a taller dashboard scrolls.
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white">
-      <LiveArtifactRenderer
-        id={id}
-        response={response}
-        preview={false}
-        className="flex-1"
-        library={library}
-        interpreter={interpreter}
-        enableProvenance={sources}
-        onError={(errors) => {
-          if (!errors.length) return;
-          console.error("[dashboard]", JSON.stringify(errors));
-          if (errors.some((error) => error.source === "query")) refreshOnce();
-        }}
-      >
-        <LiveArtifactRenderer.Chrome>
-          {children}
-          <LiveArtifactRenderer.Content className="h-full">
-            <LiveArtifactRenderer.Pending heading={heading} />
-            {/* With a title above, its Refresh button says "Loading data…" instead. */}
-            {!children && <LiveArtifactRenderer.Loading />}
-            <LiveArtifactRenderer.Error />
-            {sources && <LiveArtifactRenderer.Provenance describeSource={describeSource} />}
-          </LiveArtifactRenderer.Content>
-        </LiveArtifactRenderer.Chrome>
-      </LiveArtifactRenderer>
+      <DashboardReport value={report}>
+        <LiveArtifactRenderer
+          id={id}
+          response={response}
+          preview={false}
+          className="flex-1"
+          library={reportingLibrary}
+          interpreter={interpreter}
+          enableProvenance={sources}
+          onError={(errors) => {
+            report({ errors: errors.slice(0, 10).map((error) => `${"component" in error && error.component ? `${error.component}: ` : ""}${error.message}`.slice(0, 500)) });
+            if (!errors.length) return;
+            console.error("[dashboard]", JSON.stringify(errors));
+            if (errors.some((error) => error.source === "query")) refreshOnce();
+          }}
+        >
+          <LiveArtifactRenderer.Chrome>
+            {children}
+            <LiveArtifactRenderer.Content className="h-full">
+              <LiveArtifactRenderer.Pending heading={heading} />
+              {/* With a title above, its Refresh button says "Loading data…" instead. */}
+              {!children && <LiveArtifactRenderer.Loading />}
+              <LiveArtifactRenderer.Error />
+              {sources && <LiveArtifactRenderer.Provenance describeSource={describeSource} />}
+            </LiveArtifactRenderer.Content>
+          </LiveArtifactRenderer.Chrome>
+        </LiveArtifactRenderer>
+      </DashboardReport>
     </div>
   );
 }

@@ -10,24 +10,27 @@ import { ALL_SOURCES } from "@/lib/sources";
 import type { ConnectionType } from "@/lib/sources/catalog";
 import type { ConnectionSource, SourceTool, ToolCaller } from "@/lib/sources/types";
 
+import { parseArgs, ToolError } from "./error";
+
 /**
  * Turns every source's tools into tools the agent and dashboards can call.
  *
  * Sources write tools as "given an open connection, do X". This runner does
  * the rest, the same way for every source and every caller:
  *   1. validates the arguments against the tool's schema;
- *   2. takes the user, app and org from the server-side context, never from arguments;
- *   3. opens the `connection` id only if this user can query it, it's in the
- *      app's org, and it's of the tool's type;
- *   4. runs the tool, and on success records that the app uses the connection
- *      (`app_connections`: connections are inferred from use).
+ *   2. takes the user, org and app from the server-side context, never from arguments;
+ *   3. opens the `connection` id only if this user can query it, it's in that
+ *      org, and it's of the tool's type;
+ *   4. runs the tool, and on success records that the app uses the connection,
+ *      if an app is calling (`app_connections`: connections are inferred from use).
  */
 
-/** Who a call is for. Comes from the session and the route, never from the model. */
+/** Who a call is for. Comes from the session (or the agent's sign-in) and the route, never from the model. */
 export type ToolContext = {
   userId: string;
-  appId: string;
-  /** The app's org: its tools reach only that org's connections. */
+  /** The app whose dashboard is calling. Unset when an agent explores: that uses no app. */
+  appId?: string;
+  /** The org a call reaches: only its connections. */
   orgId: string;
   /** The app group the user's access earns them, for OpenUI Cloud (lib/dashboards/cloud). */
   groupIds?: string[];
@@ -35,8 +38,8 @@ export type ToolContext = {
   onSignInLost?: () => void;
 };
 
-/** A tool ready to run, described for the model. */
-export type Tool = {
+/** A source's tool ready to run, described for the model. */
+export type DataTool = {
   name: string;
   description: string;
   /** JSON Schema of the arguments, `connection` included where the tool takes one. */
@@ -47,22 +50,11 @@ export type Tool = {
   run(args: unknown, context: ToolContext, options: { signal: AbortSignal; caller: ToolCaller }): Promise<unknown>;
 };
 
-/** A failure the caller should see (the agent reads it and can try again). */
-export class ToolError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-    this.name = "ToolError";
-  }
-}
-
 const connectionArg = z
   .string()
   .describe("The connection's id, from list_connections.");
 
-function fromSource(source: ConnectionSource, tool: SourceTool<Record<string, unknown>>): Tool {
+function fromSource(source: ConnectionSource, tool: SourceTool<Record<string, unknown>>): DataTool {
   const own = tool.parameters as unknown as z.ZodObject;
   const schema = z.object({ connection: connectionArg, ...own.shape });
   return {
@@ -72,12 +64,7 @@ function fromSource(source: ConnectionSource, tool: SourceTool<Record<string, un
     output: tool.output,
     callers: tool.callers,
     async run(args, context, { signal, caller }) {
-      const parsed = schema.safeParse(args ?? {});
-      if (!parsed.success) {
-        const issue = parsed.error.issues[0];
-        throw new ToolError("bad_args", `Invalid arguments: ${issue?.path.join(".") || "input"}: ${issue?.message}`);
-      }
-      const { connection: connectionId, ...toolArgs } = parsed.data;
+      const { connection: connectionId, ...toolArgs } = parseArgs(schema, args);
 
       const connection = await getConnectionService().open(context.userId, connectionId, source.type as ConnectionType, {
         orgId: context.orgId,
@@ -121,6 +108,7 @@ function fromSource(source: ConnectionSource, tool: SourceTool<Record<string, un
 
       // Inferred from use. A failure to record shouldn't fail the query, except a refusal the agent
       // must act on: a connection that requires sign-in on an app with guests.
+      if (!context.appId) return result;
       const recorded = await getAppService().recordConnectionUse(context.userId, context.appId, connection.id);
       if (!recorded.ok && recorded.error.code === "guests_cant_sign_in") throw new ToolError(recorded.error.code, recorded.error.message);
       if (!recorded.ok && recorded.error.code !== "not_found") logError("tools.recordConnectionUse", recorded.error);
@@ -129,44 +117,15 @@ function fromSource(source: ConnectionSource, tool: SourceTool<Record<string, un
   };
 }
 
-/** The user's connections, so the agent knows which ids to pass. */
-const listConnections: Tool = {
-  name: "list_connections",
-  description:
-    "The user's data connections: id, name, type and what each points at. Pass a connection's id to that source's tools. " +
-    "A demo dataset is sample data OpenDashboards provides; its `about` says what's in it and where to look first.",
-  parameters: z.toJSONSchema(z.object({})),
-  callers: ["agent"],
-  async run(_args, context) {
-    const connections = await getConnectionService().list({ userId: context.userId, orgId: context.orgId });
-    return connections.map(({ id, name, type, source, detail, status, demo, kind, signInStatus }) => ({
-      id,
-      name,
-      type,
-      source,
-      detail,
-      status,
-      ...(demo ? { demo: true, about: demo.description } : {}),
-      // Each person signs in to it themselves: a guest can never see its data.
-      ...(kind === "signInEach" ? { requires_sign_in: true, signed_in: signInStatus === "signedIn" } : {}),
-    }));
-  },
-};
+let tools: DataTool[] | undefined;
 
-let tools: Tool[] | undefined;
-
-/** Every tool: the shared ones and every source's own. */
-export function allTools(): Tool[] {
-  tools ??= [
-    listConnections,
-    ...ALL_SOURCES.flatMap((source) =>
-      source.tools.map((tool) => fromSource(source, tool as SourceTool<Record<string, unknown>>)),
-    ),
-  ];
+/** Every source's tools. */
+function allTools(): DataTool[] {
+  tools ??= ALL_SOURCES.flatMap((source) => source.tools.map((tool) => fromSource(source, tool as SourceTool<Record<string, unknown>>)));
   return tools;
 }
 
-/** The tools a caller may use. */
-export function toolsFor(caller: ToolCaller): Tool[] {
+/** The sources' tools a caller may use. */
+export function dataToolsFor(caller: ToolCaller): DataTool[] {
   return allTools().filter((tool) => tool.callers.includes(caller));
 }

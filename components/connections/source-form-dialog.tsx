@@ -1,6 +1,7 @@
 "use client";
 
 import { ExternalLinkIcon, Loader2Icon, TriangleAlertIcon, UploadIcon } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { Fragment, useEffect, useId, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
@@ -36,12 +37,15 @@ type Props = {
   service?: McpServiceKey;
 } & (
   | { mode: "create"; /** Called with the new connection's id once it's saved. */ onCreated?: (id: string) => void }
-  | { mode: "replace"; connection: { id: string; name: string } }
+  | { mode: "replace"; connection: { id: string; name: string }; /** Called once the new key or password is saved. */ onSaved?: () => void }
 );
 
 /** Adds a MySQL, ClickHouse or BigQuery connection, or replaces its password or key. */
 export function SourceFormDialog(props: Props) {
   const orgId = useWorkspaceId();
+  // Asked for by an agent: back to its page after signing in, which then says it's done. Otherwise to Data Connections.
+  const pathname = usePathname();
+  const returnTo = pathname.includes("/handoff/") ? pathname : undefined;
   const { type, open, onOpenChange, secretMode, service } = props;
   const replacing = props.mode === "replace";
   const spec = service && type === "mcp" && !replacing ? mcpPresetForm(MCP_SERVICES[service]) : SOURCE_FORMS[type];
@@ -119,7 +123,7 @@ export function SourceFormDialog(props: Props) {
 
   /** The new connection to sign in for: its source and name, and for an MCP server, which one (a known one, or by its URL). */
   function signInRequest() {
-    const connection = { orgId, type, name: values.name ?? "", sharing };
+    const connection = { orgId, type, name: values.name ?? "", sharing, returnTo };
     if (type !== "mcp") {
       // The source's own settings the form asked for, such as a GA4 property: the sign-in only adds who signs in.
       const settings = Object.fromEntries(
@@ -157,7 +161,7 @@ export function SourceFormDialog(props: Props) {
   /** Signs in to one of the workspace's connections instead of adding another. */
   function signInTo(connectionId: string) {
     startTransition(async () => {
-      const result = await signInToConnectionAction({ orgId, connectionId });
+      const result = await signInToConnectionAction({ orgId, connectionId, returnTo });
       if (!result.ok) return setFormError(result.error.message);
       window.location.assign(result.data.authorizationUrl);
     });
@@ -218,6 +222,7 @@ export function SourceFormDialog(props: Props) {
         showConnectionWarnings(data?.warnings);
         onOpenChange(false);
         reset();
+        if (props.mode === "replace") props.onSaved?.();
         if (props.mode === "create" && typeof data?.id === "string") props.onCreated?.(data.id);
         return;
       }

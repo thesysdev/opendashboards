@@ -1,10 +1,13 @@
-import { and, asc, count, eq, gt, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, or, sql } from "drizzle-orm";
 
 import type { Database } from "@/lib/db";
 import { dashboards } from "@/lib/db/schema";
-import { appAccess, appFacts, type AppGrant } from "@/lib/orgs/access";
+import { appAccess, appFacts, isUuid, type AppGrant } from "@/lib/orgs/access";
 import { can } from "@/lib/orgs/policy";
 import { OPEN_GATE, type Gate } from "@/lib/entitlements";
+
+/** A dashboard and what the caller may do in its app. */
+export type DashboardRef = { id: string; artifactId: string; appId: string; title: string; description: string | null; grant: AppGrant };
 
 /**
  * OpenDashboards' record of dashboards: which app each OpenUI Cloud artifact belongs
@@ -109,6 +112,18 @@ export function createDashboardService({ db, gate = OPEN_GATE }: { db: Database;
         .from(dashboards)
         .where(eq(dashboards.appId, appId))
         .orderBy(asc(dashboards.position));
+    },
+
+    /** A dashboard by its own id (the one in its address) or its OpenUI Cloud id, if the caller can open its app. */
+    async find(userId: string, ref: string): Promise<DashboardRef | null> {
+      const [row] = await db
+        .select({ id: dashboards.id, artifactId: dashboards.artifactId, appId: dashboards.appId, title: dashboards.title, description: dashboards.description })
+        .from(dashboards)
+        .where(isUuid(ref) ? or(eq(dashboards.id, ref), eq(dashboards.artifactId, ref)) : eq(dashboards.artifactId, ref))
+        .limit(1);
+      if (!row) return null;
+      const grant = await appAccess(db, userId, row.appId);
+      return grant ? { ...row, grant } : null;
     },
 
     /** The dashboard for an OpenUI Cloud artifact and what the caller may do in its app, if they can open it. */

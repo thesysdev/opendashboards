@@ -16,7 +16,8 @@ import { getGate } from "@/lib/plans";
 import { logError } from "@/lib/log";
 import { appFacts } from "@/lib/orgs/access";
 import { can } from "@/lib/orgs/policy";
-import { ToolError, toolsFor, type Tool, type ToolContext } from "@/lib/tools";
+import { type DataTool as SourceDataTool, dataToolsFor, type ToolContext } from "@/lib/tools/data";
+import { ToolError } from "@/lib/tools/error";
 
 import promptOptions from "./generated/dashboard.prompt.json";
 import spec from "./generated/dashboard.spec.json";
@@ -157,11 +158,11 @@ export async function deleteDashboardsInCloud(artifactIds: string[]): Promise<bo
 
 /** Every source's dashboard tools, in the shape the interpreter runs. */
 function dataTools(): Record<string, DataTool<ToolContext>> {
-  return Object.fromEntries(toolsFor("dashboard").map((tool) => [tool.name, asDataTool(tool)]));
+  return Object.fromEntries(dataToolsFor("dashboard").map((tool) => [tool.name, asDataTool(tool)]));
 }
 
 /** One tool as the interpreter runs it. Exported for tests. */
-export function asDataTool(tool: Tool): DataTool<ToolContext> {
+export function asDataTool(tool: SourceDataTool): DataTool<ToolContext> {
   return {
     description: tool.description,
     parameters: tool.parameters,

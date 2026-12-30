@@ -2,9 +2,9 @@
 
 import { refresh } from "next/cache";
 
-import { track } from "@/lib/analytics";
-import { getConnectionService } from "@/lib/connections";
-import { personalSignIns, startNewSignIn, startSignInTo } from "@/lib/connections/sign-in";
+import type { Actor } from "@/lib/capabilities/actor";
+import * as connections from "@/lib/capabilities/connections";
+import { personalSignIns } from "@/lib/connections/sign-in";
 import { withLogContext } from "@/lib/log";
 import { fail, type Result } from "@/lib/connections/errors";
 import { inWorkspace, type Member, memberOf, requireKnownUser } from "@/lib/orgs";
@@ -16,13 +16,17 @@ import { inWorkspace, type Member, memberOf, requireKnownUser } from "@/lib/orgs
  * Inputs are typed `unknown` on purpose: nothing from the client is trusted.
  */
 
+const actorOf = (member: Member): Actor => ({ userId: member.userId, email: member.user.email });
+
 /** For a change to a connection that exists: it's in its own workspace, whichever page it's changed from. */
 async function run<T>(
-  call: (user: { userId: string }) => Promise<Result<T>>,
+  input: unknown,
+  // Nothing in the form is trusted: the id is looked up as the caller, the rest checked by the service's schema.
+  call: (actor: Actor, form: never) => Promise<Result<T>>,
   { refreshOnFailure = false } = {},
 ): Promise<Result<T>> {
   const user = await requireKnownUser();
-  const result = await withLogContext({ user: user.id }, () => call({ userId: user.id }));
+  const result = await call({ userId: user.id, email: user.email }, (input && typeof input === "object" ? input : {}) as never);
   if (result.ok || refreshOnFailure) refresh();
   return result;
 }
@@ -49,7 +53,7 @@ async function runIn<T>(input: unknown, call: (member: Member, fields: unknown) 
  */
 export async function addConnectionWithSignInAction(input: unknown) {
   // Nothing to refresh: nothing is saved until the sign-in comes back.
-  return asMember(input, startNewSignIn);
+  return asMember(input, (member, fields) => connections.startConnectionSignIn(actorOf(member), member.orgId, fields));
 }
 
 /**
@@ -59,7 +63,7 @@ export async function addConnectionWithSignInAction(input: unknown) {
  */
 export async function signInToConnectionAction(input: unknown) {
   // Nothing to refresh: nothing is saved until the sign-in comes back.
-  return asMember(input, startSignInTo);
+  return asMember(input, (member, fields) => connections.startSignIn(actorOf(member), member.orgId, fields));
 }
 
 /** The workspace's personal connections of a source that signs in, for the add dialog to offer signing in to one of them. */
@@ -68,59 +72,38 @@ export async function personalSignInsAction(input: unknown) {
 }
 
 export async function createConnectionAction(input: unknown) {
-  return runIn(input, async (member, fields) => {
-    const result = await getConnectionService().create(member, fields);
-    const type = (fields as { type?: unknown } | null)?.type;
-    trackConnection(member.orgId, member.userId, typeof type === "string" ? type : "unknown", false, result);
-    return result;
-  });
+  return runIn(input, (member, fields) => connections.createConnection(actorOf(member), member.orgId, fields));
 }
 
 /** Refreshes on failure too: the check records the new status either way. */
 export async function retestConnectionAction(input: unknown) {
-  return run(({ userId }) => getConnectionService().retest(userId, input), {
-    refreshOnFailure: true,
-  });
+  return run(input, connections.testConnection, { refreshOnFailure: true });
 }
 
 /** A new API key (PostHog) or password (Postgres) for a saved connection. */
 export async function replaceCredentialAction(input: unknown) {
-  return run(({ userId }) => getConnectionService().replaceCredential(userId, input));
+  return run(input, connections.replaceCredential);
 }
 
 export async function renameConnectionAction(input: unknown) {
-  return run(({ userId }) => getConnectionService().rename(userId, input));
+  return run(input, connections.renameConnection);
 }
 
 export async function deleteConnectionAction(input: unknown) {
-  return run(({ userId }) => getConnectionService().remove(userId, input));
+  return run(input, connections.deleteConnection);
 }
 
 /** Deletes the caller's own sign-in to a connection. Anyone signed in may, a viewer included. */
 export async function signOutOfConnectionAction(input: unknown) {
-  return run(async ({ userId }) => {
-    const result = await getConnectionService().signOut(userId, input);
-    if (result.ok) track(userId, "connection_signed_out", {});
-    return result;
-  });
+  return run(input, connections.signOutOfConnection);
 }
 
 /** Installs a demo dataset: a connection of the org's that points at it. */
 export async function installDemoAction(input: unknown) {
-  return runIn(input, async (member, fields) => {
-    const result = await getConnectionService().installDemo(member, fields);
-    trackConnection(member.orgId, member.userId, "postgres", true, result);
-    return result;
-  });
+  return runIn(input, (member, fields) => connections.addSampleData(actorOf(member), member.orgId, fields));
 }
 
 /** Uninstalls a demo dataset, unless an app uses it. */
 export async function uninstallDemoAction(input: unknown) {
-  return runIn(input, (member, fields) => getConnectionService().uninstallDemo(member, fields));
-}
-
-function trackConnection(orgId: string, userId: string, sourceType: string, isDemo: boolean, result: Result<unknown>) {
-  if (result.ok) track(userId, "connection_created", { source_type: sourceType, is_demo: isDemo }, orgId);
-  // `field` is a form field's name ("host", "password"), never what was typed in it.
-  else track(userId, "connection_failed", { source_type: sourceType, is_demo: isDemo, error_code: result.error.code, field: result.error.field ?? null }, orgId);
+  return runIn(input, (member, fields) => connections.removeSampleData(actorOf(member), member.orgId, fields));
 }

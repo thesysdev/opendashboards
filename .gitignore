@@ -43,3 +43,4 @@ next-env.d.ts
 
 # generated from @openuidev/dashboard-library by `pnpm dashboard:spec`
 /lib/dashboards/generated/
+/evals/results/

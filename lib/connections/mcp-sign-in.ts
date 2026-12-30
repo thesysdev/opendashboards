@@ -48,12 +48,15 @@ export const mcpClientMetadataUrl = () =>
 /** How a new connection is used, fixed once added: each member signs in themselves unless it's shared. */
 const sharing = z.enum(["personal", "org"]).default("personal");
 
+/** The page to go back to, when it wasn't Data Connections. */
+const returnToSchema = z.string().regex(RETURN_PATH).optional();
+
 const startSchema = z.union([
-  z.object({ name: connectionNameSchema, url: z.string(), sharing }).strict(),
+  z.object({ name: connectionNameSchema, url: z.string(), sharing, returnTo: returnToSchema }).strict(),
   // A known server: its endpoint comes from the preset, never the browser.
-  z.object({ name: connectionNameSchema, service: z.enum(MCP_SERVICE_KEYS), sharing }).strict(),
+  z.object({ name: connectionNameSchema, service: z.enum(MCP_SERVICE_KEYS), sharing, returnTo: returnToSchema }).strict(),
   // Signing in to a connection that exists: as themselves, or (a shared one) as the one everyone runs as.
-  z.object({ connectionId: z.uuid(), returnTo: z.string().regex(RETURN_PATH).optional() }).strict(),
+  z.object({ connectionId: z.uuid(), returnTo: returnToSchema }).strict(),
 ]);
 
 /** What a pending sign-in keeps sealed, besides the settings it will save. */
@@ -80,13 +83,12 @@ export async function startMcpSignIn(
   let name: string;
   let url: string;
   let connectionId: string | null = null;
-  let returnTo: string | undefined;
   let preset: McpServiceKey | undefined;
   let sharingOf: "personal" | "org" = "personal";
   let existing: string | null = null;
   let orgId = scope.orgId;
+  const { returnTo } = parsed.data;
   if ("connectionId" in parsed.data) {
-    ({ returnTo } = parsed.data);
     const found = await service.forSignIn(userId, parsed.data.connectionId);
     if (!found.ok) return found;
     if (found.data.config.type !== "mcp") return notFound();

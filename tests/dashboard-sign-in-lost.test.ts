@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { asDataTool } from "@/lib/dashboards";
-import { ToolError, type Tool } from "@/lib/tools";
+import type { DataTool } from "@/lib/tools/data";
+import { ToolError } from "@/lib/tools/error";
 
 /** A tool that fails the way a query on an expired sign-in does, or another way. */
-const failing = (code: string): Tool => ({
+const failing = (code: string): DataTool => ({
   name: "mcp_call",
   description: "",
   parameters: {},

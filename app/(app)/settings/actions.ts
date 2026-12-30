@@ -5,12 +5,13 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { config } from "@/config";
-import { identifyWorkspace, track } from "@/lib/analytics";
 import { DEV_USER_COOKIE, DEV_USER_NAMES } from "@/lib/auth/providers/dev";
-import { deleteDashboardsInCloud } from "@/lib/dashboards";
+import type { Actor } from "@/lib/capabilities/actor";
+import * as members from "@/lib/capabilities/members";
+import * as workspaces from "@/lib/capabilities/workspaces";
 import { getDb } from "@/lib/db";
 import { workspacePath } from "@/lib/apps/paths";
-import { getOrgService, LAST_ORG_COOKIE, requireKnownUser } from "@/lib/orgs";
+import { LAST_ORG_COOKIE, requireKnownUser } from "@/lib/orgs";
 import { roleIn } from "@/lib/orgs/access";
 import { fail, type OrgResult } from "@/lib/orgs/errors";
 import { logError } from "@/lib/log";
@@ -19,7 +20,8 @@ import { z } from "zod";
 
 /*
  * Public POST endpoints like every Server Action: each authenticates itself,
- * and the service checks the caller's own role in the workspace before any change.
+ * hands the form to its capability (lib/capabilities), which checks the caller's
+ * own role before any change, then refreshes the pages. Agents call the same ones.
  */
 
 const revalidateShell = () => revalidatePath("/", "layout");
@@ -47,24 +49,27 @@ export async function rememberWorkspaceAction(orgId: unknown): Promise<void> {
   if (typeof orgId === "string" && (await roleIn(getDb(), user.id, orgId))) await rememberOrg(orgId);
 }
 
+const actorOf = (user: { id: string; email: string }): Actor => ({ userId: user.id, email: user.email });
+
+/** A form as its capability takes it. Nothing in it is trusted: the service checks every field, as the caller. */
+const formOf = <T>(input: unknown) => (input && typeof input === "object" ? input : {}) as T;
+
+/** One change to a workspace, as the signed-in user. */
+async function change<I, T>(input: unknown, call: (actor: Actor, form: I) => Promise<OrgResult<T>>): Promise<OrgResult<T>> {
+  const result = await call(actorOf(await requireKnownUser()), formOf<I>(input));
+  if (result.ok) revalidateShell();
+  return result;
+}
+
 /**
- * Creates a workspace. The caller opens it at its address. Each person gets
- * one Free workspace: someone who already created one is told a new one
- * starts on a paid plan (`plan_limit`), and pays with `checkoutWorkspaceAction`.
+ * Creates a workspace. The caller opens it at its address. Someone who
+ * already created a Free one is told (`plan_limit`) a new one starts on a paid
+ * plan, and pays with `checkoutWorkspaceAction`.
  */
 export async function createOrgAction(input: unknown): Promise<OrgResult<{ id: string }>> {
-  const user = await requireKnownUser();
-  const plans = getPlans();
-  if (plans && !(await plans.mayCreateFree(user.id))) {
-    // No workspace yet, so no group: the person's own event.
-    track(user.id, "plan_limit_hit", { plan_id: config().plans?.free ?? null, limit: "new_workspace", operation: "createWorkspace", surface: "settings" }, null);
-    return fail({ code: "plan_limit", message: "You already have a Free workspace, so a new one starts on a paid plan." });
-  }
-  const result = await getOrgService().create(user, input);
+  const result = await workspaces.createWorkspace(actorOf(await requireKnownUser()), input);
   if (!result.ok) return result;
   await rememberOrg(result.data.id);
-  identifyWorkspace(result.data.id);
-  track(user.id, "workspace_created", { org_id: result.data.id, first: false }, result.data.id);
   revalidateShell();
   return result;
 }
@@ -74,12 +79,9 @@ export async function createOrgAction(input: unknown): Promise<OrgResult<{ id: s
  * and takes them into the app. Returns only on failure.
  */
 export async function createFirstWorkspaceAction(): Promise<OrgResult<never>> {
-  const user = await requireKnownUser();
-  const result = await getOrgService().create(user);
+  const result = await workspaces.createWorkspace(actorOf(await requireKnownUser()), undefined, { first: true });
   if (!result.ok) return result;
   await rememberOrg(result.data.id);
-  identifyWorkspace(result.data.id);
-  track(user.id, "workspace_created", { org_id: result.data.id, first: true }, result.data.id);
   revalidateShell();
   redirect(workspacePath(result.data.id));
 }
@@ -115,74 +117,24 @@ export async function checkoutWorkspaceAction(input: unknown): Promise<OrgResult
 }
 
 export async function renameOrgAction(input: unknown): Promise<OrgResult> {
-  const user = await requireKnownUser();
-  const result = await getOrgService().rename(user.id, input);
-  if (result.ok) revalidateShell();
-  return result;
+  return change(input, workspaces.renameWorkspace);
 }
 
-/** The workspace an action was for. Read only after the service accepted it, so it's one the user is in. */
-const orgOf = (input: unknown): string | null => {
-  const orgId = (input as { orgId?: unknown } | null)?.orgId;
-  return typeof orgId === "string" ? orgId : null;
-};
-
 export async function inviteMemberAction(input: unknown): Promise<OrgResult<{ status: "added" | "invited" }>> {
-  const user = await requireKnownUser();
-  const result = await getOrgService().invite(user.id, input);
-  if (result.ok) {
-    // The role and whether they already had an account: never the email.
-    track(user.id, "workspace_member_invited", { status: result.data.status, role: (input as { role?: unknown } | null)?.role ?? null }, orgOf(input));
-    revalidateShell();
-  }
-  return result;
+  return change(input, members.inviteMember);
 }
 
 export async function revokeInviteAction(input: unknown): Promise<OrgResult> {
-  const user = await requireKnownUser();
-  const result = await getOrgService().revokeInvite(user.id, input);
-  if (result.ok) revalidateShell();
-  return result;
+  return change(input, members.revokeInvite);
 }
 
 export async function changeMemberRoleAction(input: unknown): Promise<OrgResult> {
-  const user = await requireKnownUser();
-  const result = await getOrgService().changeRole(user.id, input);
-  if (result.ok) revalidateShell();
-  return result;
-}
-
-/**
- * Ends someone's membership, removed by an admin or leaving on their own, the
- * same way: their dashboards are deleted in OpenUI Cloud first, so none are
- * left behind, then their apps, sign-ins and the rest (OrgService `depart`).
- * If Cloud can't delete them, nothing changes.
- */
-async function departWithCloud(
-  userId: string,
-  departure: { orgId: unknown; userId: unknown },
-  end: () => Promise<OrgResult>,
-): Promise<OrgResult<{ dashboards: number }>> {
-  const plan = await getOrgService().dashboardsToDeleteOnDeparture(userId, departure);
-  if (!plan.ok) return plan;
-  if (!(await deleteDashboardsInCloud(plan.data.artifactIds))) {
-    return fail({ code: "internal", message: "OpenUI Cloud couldn't delete some of the dashboards. Nothing changed. Try again." });
-  }
-  const result = await end();
-  return result.ok ? { ok: true, data: { dashboards: plan.data.artifactIds.length } } : result;
+  return change(input, members.changeMemberRole);
 }
 
 /** Removes someone from a workspace, with every app they own in it. */
 export async function removeMemberAction(input: unknown): Promise<OrgResult> {
-  const user = await requireKnownUser();
-  const departure = input as { orgId?: unknown; userId?: unknown } | null;
-  const result = await departWithCloud(user.id, { orgId: departure?.orgId, userId: departure?.userId }, () =>
-    getOrgService().removeMember(user.id, input),
-  );
-  if (!result.ok) return result;
-  track(user.id, "workspace_member_removed", { dashboards_deleted: result.data.dashboards }, orgOf(input));
-  revalidateShell();
-  return { ok: true, data: undefined };
+  return change(input, members.removeMember);
 }
 
 /**
@@ -190,45 +142,16 @@ export async function removeMemberAction(input: unknown): Promise<OrgResult> {
  * opens next; with none left, you're asked to create one.
  */
 export async function leaveOrgAction(input: unknown): Promise<OrgResult> {
-  const user = await requireKnownUser();
-  const orgId = (input as { orgId?: unknown } | null)?.orgId;
-  const result = await departWithCloud(user.id, { orgId, userId: user.id }, () => getOrgService().leave(user.id, input));
-  if (!result.ok) return result;
-  track(user.id, "workspace_left", { dashboards_deleted: result.data.dashboards }, orgOf(input));
-  (await cookies()).delete(LAST_ORG_COOKIE);
-  revalidateShell();
-  return { ok: true, data: undefined };
+  const result = await change(input, workspaces.leaveWorkspace);
+  if (result.ok) (await cookies()).delete(LAST_ORG_COOKIE);
+  return result;
 }
 
-/**
- * Deletes a workspace and everything in it, for every member. Admins only,
- * with its name retyped. Its dashboards are deleted in OpenUI Cloud first, so
- * none are left behind; then the rest. Returns only on failure.
- */
+/** Deletes a workspace and everything in it, for every member. Admins only, with its name retyped. Returns only on failure. */
 export async function deleteOrgAction(input: unknown): Promise<OrgResult<never>> {
-  const user = await requireKnownUser();
-  const orgs = getOrgService();
-  const plan = await orgs.dashboardsToDelete(user.id, input);
-  if (!plan.ok) return plan;
-  // A paid plan ends now: there'll be nothing left to bill.
-  const billing = getPlans()?.billing;
-  const orgId = orgOf(input);
-  if (billing && orgId) {
-    try {
-      await billing.cancelNow(orgId);
-    } catch (error) {
-      logError("billing.cancelOnDelete", error);
-      return fail({ code: "internal", message: "Stripe couldn't cancel the workspace's plan. Nothing was deleted. Try again." });
-    }
-  }
-  if (!(await deleteDashboardsInCloud(plan.data.artifactIds))) {
-    return fail({ code: "internal", message: "OpenUI Cloud couldn't delete some of the workspace's dashboards. Nothing else was deleted. Try again." });
-  }
-  const result = await orgs.remove(user.id, input);
+  const result = await change(input, workspaces.deleteWorkspace);
   if (!result.ok) return result;
-  track(user.id, "workspace_deleted", { dashboards: plan.data.artifactIds.length }, orgOf(input));
   (await cookies()).delete(LAST_ORG_COOKIE);
-  revalidateShell();
   // Another of their workspaces opens; with none left, they're asked to create one.
   redirect("/apps");
 }
