@@ -1,7 +1,7 @@
 import pg from "pg";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
-import { READ_ACCESS_SQL, testPostgresConnection, type PostgresTarget } from "@/lib/sources/postgres/client";
+import { postgresClientConfig, READ_ACCESS_SQL, TABLES_SQL, testPostgresConnection, type PostgresTarget } from "@/lib/sources/postgres/client";
 import { isSupabaseDirectHost, parseConnectionString, postgresAddress, suggestConnectionName } from "@/lib/sources/postgres/catalog";
 import { PostgresError, toPostgresError } from "@/lib/sources/postgres/errors";
 import { BlockedAddressError, Ipv6OnlyHostError } from "@/lib/net/guarded-socket";
@@ -190,5 +190,58 @@ describe("READ_ACCESS_SQL", () => {
   it("counts a table it may read", async () => {
     const row = await asReader('GRANT SELECT ON "Sales".orders TO od_read_check;');
     expect(Number(row.readable)).toBeGreaterThan(0);
+  });
+});
+
+describe("TABLES_SQL", () => {
+  it("lists what the role can read, materialized views included", async () => {
+    const client = new pg.Client({ connectionString: TEST_DATABASE_URL });
+    await client.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(`CREATE ROLE od_tables_check; CREATE SCHEMA "Sales"; GRANT USAGE ON SCHEMA "Sales" TO od_tables_check;
+        CREATE TABLE "Sales".orders (id bigint, gone int, placed_at timestamptz, secret text); ALTER TABLE "Sales".orders DROP COLUMN gone;
+        CREATE VIEW "Sales".recent AS SELECT id FROM "Sales".orders;
+        CREATE MATERIALIZED VIEW "Sales".monthly AS SELECT date '2024-11-01' AS month, 1.5::numeric(10,2) AS revenue;
+        CREATE TABLE "Sales".hidden (id int);
+        GRANT SELECT (id, placed_at) ON "Sales".orders TO od_tables_check; GRANT SELECT ON "Sales".recent, "Sales".monthly TO od_tables_check;
+        SET LOCAL ROLE od_tables_check`);
+      expect((await client.query(TABLES_SQL, ["Sales"])).rows).toEqual([
+        { schema: "Sales", table: "monthly", kind: "MATERIALIZED VIEW", columns: "month date, revenue numeric" },
+        { schema: "Sales", table: "orders", kind: "BASE TABLE", columns: "id bigint, placed_at timestamp with time zone" },
+        { schema: "Sales", table: "recent", kind: "VIEW", columns: "id bigint" },
+      ]);
+      expect((await client.query(TABLES_SQL, [null])).rows).toHaveLength(3);
+    } finally {
+      await client.query("ROLLBACK").catch(() => {});
+      await client.end();
+    }
+  });
+});
+
+describe("dates", () => {
+  const zone = process.env.TZ;
+  afterEach(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+
+  it.each(["UTC", "Asia/Kolkata", "America/New_York"])("keep the day Postgres holds when our server is in %s", async (tz) => {
+    process.env.TZ = tz;
+    const { types } = postgresClientConfig({ host: "db.example.com", port: 5432, database: "app", user: "u", password: "", sslMode: "require" });
+    const client = new pg.Client({ connectionString: TEST_DATABASE_URL, types });
+    await client.connect();
+    try {
+      const { rows } = await client.query("SELECT date '2024-11-01' AS d, timestamp '2024-11-01 00:00' AS t, ARRAY[date '2024-11-01', NULL] AS ds, ARRAY[timestamp '2024-11-01 00:00'] AS ts, timestamptz '2024-11-01 00:00+00' AS tz");
+      expect(JSON.parse(JSON.stringify(rows[0]))).toEqual({
+        d: "2024-11-01",
+        t: "2024-11-01 00:00:00",
+        ds: ["2024-11-01", null],
+        ts: ["2024-11-01 00:00:00"],
+        tz: "2024-11-01T00:00:00.000Z",
+      });
+    } finally {
+      await client.end();
+    }
   });
 });
