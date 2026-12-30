@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 
 import { createAppAction } from "@/app/(app)/apps/actions";
-import { installDemoAction } from "@/app/(app)/connections/actions";
+import { addConnectionWithSignInAction, installDemoAction } from "@/app/(app)/connections/actions";
 import { ConnectDialog } from "@/components/connections/add-connection-button";
 import type { SecretMode } from "@/components/connections/connection-form-dialog";
 import { signInErrorMessage } from "@/components/connections/sign-in-result";
@@ -17,7 +17,7 @@ import { workspacePath } from "@/lib/apps/paths";
 import { useWorkspaceId } from "@/lib/apps/use-workspace";
 import type { ConnectionType, SourceOption } from "@/lib/sources/catalog";
 import { ANY_MCP_SERVER, CATALOG_CATEGORIES, isLegacyConnector, searchCatalog, type CatalogEntry } from "@/lib/sources/directory";
-import type { McpServiceKey } from "@/lib/sources/mcp/services";
+import { mcpService, type McpServiceKey } from "@/lib/sources/mcp/services";
 import { cn } from "@/lib/utils";
 
 import { firstPrompt, isPickKey, PICKS, pickOfType, type Pick as DataPick, type PickKey } from "./picks";
@@ -447,7 +447,7 @@ function ConnectStep({
     <>
       <Heading title={copy.title} description={copy.description} />
       {pick.key === "mcp" ? (
-        <McpConnect offered={offered} building={building} onOpen={onOpen} />
+        <McpConnect offered={offered} connections={connections} building={building} onOpen={onOpen} />
       ) : pick.key === "database" ? (
         <ul className="flex flex-col gap-2.5">
           {pick.sources.flatMap((key) => offered.get(key) ?? []).map((source) => (
@@ -521,11 +521,56 @@ function SignInList({
   );
 }
 
-/** Any MCP server by its URL, first and in plain sight; the known ones below. */
-function McpConnect({ offered, building, onOpen }: { offered: Map<string, SourceOption>; building: boolean; onOpen: (opening: Opening) => void }) {
+/** `name`, or if a connection has it, the first of "name 2", "name 3"… that's free. */
+function freeName(name: string, taken: string[]): string {
+  const used = new Set(taken.map((other) => other.trim().toLowerCase()));
+  if (!used.has(name.toLowerCase())) return name;
+  for (let n = 2; ; n++) if (!used.has(`${name} ${n}`.toLowerCase())) return `${name} ${n}`;
+}
+
+/**
+ * Any MCP server by its URL, first and in plain sight; the known ones below.
+ * A known one that signs in is one click: its own sign-in page, shared with
+ * the workspace under its own name, and back here. One that needs a key
+ * opens the form for it.
+ */
+function McpConnect({
+  offered,
+  connections,
+  building,
+  onOpen,
+}: {
+  offered: Map<string, SourceOption>;
+  connections: OnboardingConnection[];
+  building: boolean;
+  onOpen: (opening: Opening) => void;
+}) {
+  const orgId = useWorkspaceId();
   const [url, setUrl] = useState("");
+  const [signingIn, setSigningIn] = useState<McpServiceKey | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const presets = startingEntries(offered).filter((entry) => entry.open.kind === "mcp");
   const mcp = { type: "mcp" as const, flavor: null };
+
+  async function signIn(service: McpServiceKey, label: string) {
+    setError(null);
+    setSigningIn(service);
+    trackClient("onboarding_mcp_one_click", { service }, orgId);
+    const name = freeName(label, connections.map((connection) => connection.name));
+    const result = await addConnectionWithSignInAction({ orgId, type: "mcp", name, sharing: "org", service, returnTo: workspacePath(orgId, "apps") });
+    if (!result.ok) {
+      setSigningIn(null);
+      return setError(result.error.message);
+    }
+    window.location.assign(result.data.authorizationUrl);
+  }
+
+  function pickPreset(entry: CatalogEntry) {
+    if (entry.open.kind !== "mcp") return;
+    const service = entry.open.service;
+    if (mcpService(service)?.auth.includes("oauth")) void signIn(service, entry.label);
+    else onOpen({ source: mcp, service });
+  }
   return (
     <>
       <form
@@ -564,17 +609,26 @@ function McpConnect({ offered, building, onOpen }: { offered: Map<string, Source
               <li key={entry.key}>
                 <button
                   type="button"
-                  disabled={building}
-                  onClick={() => entry.open.kind === "mcp" && onOpen({ source: mcp, service: entry.open.service })}
+                  disabled={building || signingIn !== null}
+                  onClick={() => pickPreset(entry)}
                   className={cn(card, "flex h-full w-full items-center gap-3 p-3 text-left")}
                 >
                   <SourceTile label={entry.tile} className="size-8" />
-                  <span className="min-w-0 truncate text-sm font-medium">{entry.label}</span>
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{entry.label}</span>
+                  {entry.open.kind === "mcp" && signingIn === entry.open.service && (
+                    <Loader2Icon className="size-4 shrink-0 animate-spin text-muted-foreground" aria-hidden />
+                  )}
                 </button>
               </li>
             ))}
           </ul>
         </section>
+      )}
+
+      {error && (
+        <p role="alert" className="mt-4 text-sm text-destructive">
+          {error}
+        </p>
       )}
 
       {building && (
