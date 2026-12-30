@@ -48,6 +48,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { dashboardPath, frontendTokenPath, parseAppPath } from "@/lib/apps/paths";
 import { useWorkspaceId } from "@/lib/apps/use-workspace";
+import { markAppDeleted } from "./deleted-app";
 import { usePublishDashboardResponse, useSetBuildRunning, useSetCreatingDashboard } from "./app-workspace";
 import { scopeStorageToApp } from "@/lib/apps/thread-storage";
 import { cn } from "@/lib/utils";
@@ -639,6 +640,8 @@ function TurnEffects({
       if (message.role !== "tool") continue;
       if (handled.current.has(message.id)) continue;
       handled.current.add(message.id);
+      // delete_app's result, for this app: the page it leaves behind says so.
+      if (message.content.includes(`"deleted":"${appId}"`)) markAppDeleted(appId);
       // A create that never started: back to the page it was asked for on.
       if (toolNames.get(message.toolCallId) === "create_dashboard" && !started.current.has(message.toolCallId)) {
         setCreating((creating) => (creating?.callId === message.toolCallId ? null : creating));
