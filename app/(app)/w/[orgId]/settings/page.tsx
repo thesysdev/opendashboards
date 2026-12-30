@@ -2,11 +2,15 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
+import { type AgentRow, ConnectedAgents } from "@/components/agents/connected-agents";
 import { PageHeader, SectionLabel } from "@/components/page-header";
 import { BillingSection, type BillingView } from "@/components/settings/billing";
 import { DangerZone, GuestRow, InviteForm, MemberRow, PendingInviteRow, WorkspaceNameForm } from "@/components/settings/workspace";
 import { Skeleton } from "@/components/ui/skeleton";
+import { getAgentAuth, mcpServerUrl } from "@/lib/agent-auth";
+import { createAgentConnections } from "@/lib/agent-auth/connections";
 import { getAppService } from "@/lib/apps";
+import { getDb } from "@/lib/db";
 import { getOrgService, requireMemberOf } from "@/lib/orgs";
 import { asWorkspace } from "@/lib/orgs/access";
 import { can } from "@/lib/orgs/policy";
@@ -39,6 +43,7 @@ async function WorkspaceSettings({ params }: { params: Params }) {
   // A guest from before they joined: marked, since removing them from the workspace ends it.
   const memberEmails = new Set(org.members.flatMap((entry) => (entry.email ? [entry.email] : [])));
   const billing = await billingView(org.id, can("billing", "update", workspace));
+  const agents = await connectedAgents(member);
   return (
     <>
       <PageHeader
@@ -128,6 +133,13 @@ async function WorkspaceSettings({ params }: { params: Params }) {
         </section>
       )}
 
+      {agents && (
+        <section id="agents" aria-labelledby="agents-title" className="mt-10 scroll-mt-6">
+          <SectionLabel id="agents-title">Your agents</SectionLabel>
+          <ConnectedAgents url={mcpServerUrl()} agents={agents} />
+        </section>
+      )}
+
       <section aria-labelledby="danger-zone" className="mt-12">
         <SectionLabel id="danger-zone">Danger zone</SectionLabel>
         <DangerZone
@@ -139,6 +151,19 @@ async function WorkspaceSettings({ params }: { params: Params }) {
       </section>
     </>
   );
+}
+
+/** The agents this person let in, for every workspace: they're theirs, not this one's. Null where agents can't connect. */
+async function connectedAgents({ userId, orgs }: { userId: string; orgs: { id: string; name: string }[] }): Promise<AgentRow[] | null> {
+  if (!getAgentAuth()) return null;
+  const agents = await createAgentConnections({ db: getDb() }).list(userId);
+  return agents.map(({ clientId, clientName, level, orgId, lastUsedAt }) => ({
+    clientId,
+    clientName,
+    level,
+    workspace: orgId && (orgs.find((org) => org.id === orgId)?.name ?? "a workspace you left"),
+    lastUsedAt: lastUsedAt?.toISOString() ?? null,
+  }));
 }
 
 /** The Billing section's data, or null when billing is off (self-hosted, local). */

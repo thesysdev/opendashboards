@@ -45,18 +45,19 @@ const SETTLED_MS = 1_500;
 
 /** Sends what's seen on one dashboard, once it settles. Nothing depends on it: a report that fails is dropped. */
 export function useDashboardReport(dashboardId: string | undefined) {
-  const seen = useRef<Required<Seen>>({ filters: {}, errors: [] });
+  const seen = useRef<Seen>({});
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const report = useCallback(
     (change: Seen) => {
       seen.current = { ...seen.current, ...change };
-      if (!dashboardId) return;
+      // Not drawn yet, or no page of its own yet: nothing to tell.
+      if (!dashboardId || !seen.current.filters) return;
       clearTimeout(timer.current);
       timer.current = setTimeout(() => {
         void fetch(`/api/dashboards/${dashboardId}/view`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(seen.current),
+          body: JSON.stringify({ errors: [], ...seen.current }),
         }).catch(() => {});
       }, SETTLED_MS);
     },

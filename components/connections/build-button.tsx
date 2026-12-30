@@ -6,7 +6,7 @@ import { toast } from "sonner";
 
 import { createAppAction } from "@/app/(app)/apps/actions";
 import { useAtLimit, useViewOnly } from "@/components/billing/workspace-plan";
-import { DISCOVERY_PROMPT } from "@/components/onboarding/discovery-prompt";
+import { DISCOVERY_PROMPT } from "@/lib/apps/discovery-prompt";
 import { Button } from "@/components/ui/button";
 import { useWorkspaceId } from "@/lib/apps/use-workspace";
 

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { OpenUIApiError } from "@openuidev/server";
 import { waitUntil } from "@vercel/functions";
 import { and, eq } from "drizzle-orm";
 
@@ -194,7 +195,7 @@ export async function startBuild(actor: Actor, request: BuildRequest, hooks: Bui
       hooks.onFinished?.(last);
       const stopped = hooks.signal?.aborted;
       if (!stopped) logError("dashboards.build", error);
-      const reason = stopped ? "The build was stopped." : signal.aborted ? "The build took too long and was stopped. Try a smaller dashboard, or build it in steps." : "OpenUI Cloud couldn't build the dashboard. Try again.";
+      const reason = stopped ? "The build was stopped." : signal.aborted ? "The build took too long and was stopped. Try a smaller dashboard, or build it in steps." : refusesUs(error) ? "OpenDashboards isn't set up to build dashboards right now: OpenUI Cloud refused its key. Trying again won't help until whoever runs OpenDashboards fixes it." : "OpenUI Cloud couldn't build the dashboard. Try again.";
       return service.finish(build, { status: "failed", error: error instanceof BuildError ? error.message : reason });
     }
   };
@@ -205,6 +206,9 @@ export async function startBuild(actor: Actor, request: BuildRequest, hooks: Bui
 }
 
 class BuildError extends Error {}
+
+/** Cloud won't take our own key: nothing the person or their agent can do about it. */
+const refusesUs = (error: unknown) => error instanceof OpenUIApiError && (error.status === 401 || error.status === 403);
 
 /**
  * Records a new dashboard against the app with its title and description, and

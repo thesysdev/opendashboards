@@ -95,12 +95,35 @@ pnpm dev                     # http://localhost:3000
 Locally, every request acts as the dev user in `config/local.ts`, and connection keys are
 stored unencrypted. Production refuses both.
 
+### Connect an agent
+
+OpenDashboards is also an MCP server, at `/mcp`. Add that address to Claude, Cursor or any agent
+that takes remote MCP servers, sign in, and choose what it may do: look, build, or everything
+you can. It gets the same tools and skills as the built-in Build chat. What only you can do
+(connect a source, sign in, confirm a deletion) it hands back to you as a link. Disconnect it
+any time in **Workspace settings → Your agents**.
+
+```bash
+claude mcp add --transport http opendashboards http://localhost:3000/mcp
+```
+
 ### Deploy to production
 
 Fork the repo, implement your auth, and deploy. Auth is one interface, `AuthProvider` in
 [`lib/auth/provider.ts`](lib/auth/provider.ts): add yours to
 [`lib/auth/providers/`](lib/auth/providers/) and pick it in
 [`lib/auth/index.ts`](lib/auth/index.ts).
+
+To let agents connect, set `AGENT_AUTH_SECRET` (see [`.env.example`](.env.example)). Agents sign
+in with OAuth, which runs inside the app and keeps its tables in the same Postgres; people
+approve one while signed in through your own auth. If a gateway sits in front:
+
+- let these through without a session, and leave their `Authorization` header alone: `/mcp`,
+  `/agent-auth/jwks`, `/agent-auth/oauth2/token`, `/agent-auth/oauth2/register`,
+  `/agent-auth/oauth2/revoke`, `/agent-auth/.well-known/*` and `/.well-known/oauth-*`;
+- on everything else, sign the person in and return them to the exact same address, query
+  included: `/agent-auth/oauth2/authorize`, `/oauth/approve` and `/w/*/handoff/*` depend on it;
+- allow requests to `/mcp` to take up to a minute.
 
 ## How it works
 

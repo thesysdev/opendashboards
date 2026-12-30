@@ -470,6 +470,32 @@ export const dashboardViews = pgTable(
   (table) => [primaryKey({ columns: [table.userId, table.dashboardId] })],
 );
 
+/**
+ * An agent someone let in over MCP, and what it may do as them: looked up on
+ * every call, so disconnecting it ends its access at once. Its sign-in itself
+ * is Better Auth's (agent-auth-schema.ts).
+ */
+export const agentConnections = pgTable(
+  "agent_connections",
+  {
+    userId: text("user_id").notNull(),
+    /** Its OAuth client id: a URL of its maker's, or one we gave it when it registered. */
+    clientId: text("client_id").notNull(),
+    /** What it calls itself. Not checked by anyone. */
+    clientName: text("client_name").notNull(),
+    /** The most it may do (LEVELS in lib/tools/define.ts), whatever the person may. */
+    level: text("level").$type<"read" | "build" | "manage">().notNull(),
+    /** The one workspace it's kept to. Null: every workspace the person can reach. */
+    orgId: uuid("org_id").references(() => orgs.id, { onDelete: "cascade" }),
+    /** Tokens from before this are refused: they're from a connection that ended. */
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.clientId] })],
+);
+
+export * from "./agent-auth-schema";
+
 export type DataConnectionRow = typeof dataConnections.$inferSelect;
 export type ConnectionSignInRow = typeof connectionSignIns.$inferSelect;
 export type ConnectionStatus = (typeof connectionStatusEnum.enumValues)[number];

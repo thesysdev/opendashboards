@@ -71,6 +71,13 @@
       "when": 1798633859717,
       "tag": "0009_agent_tools",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798634731524,
+      "tag": "0010_agent_connections",
+      "breakpoints": true
     }
   ]
 }

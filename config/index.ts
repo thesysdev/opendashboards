@@ -67,6 +67,11 @@ export const secrets = {
   kmsRoleArn: () => process.env.KMS_ROLE_ARN,
   /** The Supabase project whose JWTs say who a request is for. Not secret, but set per deployment. */
   supabaseUrl: () => process.env.SUPABASE_URL,
+  /**
+   * Signs and encrypts agents' sign-ins (lib/agent-auth). Unset outside local:
+   * agents can't connect over MCP, and nothing else changes.
+   */
+  agentAuthSecret: () => process.env.AGENT_AUTH_SECRET || (environment() === "local" ? "opendashboards-local-agent-sign-ins-only" : undefined),
   /** Demo data: the password of the Demo Data project's read-only role. Unset locally: no demo datasets. */
   demoDataPassword: () => process.env.DEMO_DATABASE_PASSWORD,
   /** Stripe's API key. Needed only when settings have plans. */
@@ -184,6 +189,7 @@ export function secretProblems(name: Environment, settings: Settings, env: Env =
   if (name !== "local" && settings.demoData.datasets.length && !env.DEMO_DATABASE_PASSWORD) {
     problems.push(`DEMO_DATABASE_PASSWORD is not set; ${name} offers demo datasets`);
   }
+  if (env.AGENT_AUTH_SECRET && env.AGENT_AUTH_SECRET.length < 32) problems.push("AGENT_AUTH_SECRET must be at least 32 characters");
   if (settings.plans && !env.STRIPE_SECRET_KEY) problems.push(`STRIPE_SECRET_KEY is not set; ${name} has paid plans`);
   if (settings.plans && !env.STRIPE_WEBHOOK_SECRET) problems.push(`STRIPE_WEBHOOK_SECRET is not set; ${name} has paid plans`);
   return problems;

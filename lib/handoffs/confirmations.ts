@@ -47,7 +47,7 @@ export const CONFIRMATIONS = {
       return done({
         orgId: app.orgId,
         title: `Delete ${app.name}?`,
-        detail: `The app and its ${plural(app.dashboards.length, "dashboard")} are deleted for everyone who can open it. This can't be undone.`,
+        detail: `${app.dashboards.length ? `The app and its ${plural(app.dashboards.length, "dashboard")} are` : "The app is"} deleted for everyone who can open it. This can't be undone.`,
         confirm: "Delete app",
         destructive: true,
       });

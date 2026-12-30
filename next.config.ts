@@ -14,6 +14,16 @@ const baseConfig: NextConfig = {
   },
   // Read from disk by lib/skills: not something a bundler can see.
   outputFileTracingIncludes: { "/api/apps/*/chat": ["./lib/skills/**/SKILL.md"], "/mcp": ["./lib/skills/**/SKILL.md"] },
+  // Saying yes here gives something away: no other site may put these pages under its own buttons.
+  headers: async () =>
+    ["/oauth/approve", "/w/:orgId/handoff/:handoffId"].map((source) => ({
+      source,
+      headers: [
+        { key: "X-Frame-Options", value: "DENY" },
+        { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+        { key: "Referrer-Policy", value: "same-origin" },
+      ],
+    })),
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

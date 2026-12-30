@@ -53,6 +53,35 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  // What the app can do, once, for people and agents alike: it knows nothing of who calls it or how it's shown.
+  {
+    files: ["lib/capabilities/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            { group: ["@/lib/tools*", "@/lib/agent", "@/lib/agent/*", "@/lib/agent-auth*", "@/lib/mcp-server*", "@/lib/skills*", "@/lib/handoffs*", "@/app/*", "@/components/*"], message: "Capabilities don't know their callers: no tools, agents, handoffs or UI." },
+            { group: ["next/cache", "next/headers", "next/navigation"], message: "Refreshing pages and redirecting are the Server Action's job; an agent has no page." },
+          ],
+        },
+      ],
+    },
+  },
+  // Tools describe capabilities to a model. The Build chat and MCP both use them, so they know neither.
+  {
+    files: ["lib/tools/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            { group: ["@/lib/agent", "@/lib/agent/*", "@/lib/agent-auth*", "@/lib/mcp-server*", "@/lib/billing*", "@/lib/db", "@/lib/db/*", "@/app/*", "@/components/*"], message: "A tool calls a capability and nothing else: put what it does there." },
+          ],
+        },
+      ],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

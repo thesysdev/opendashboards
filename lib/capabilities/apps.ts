@@ -1,6 +1,6 @@
 import "server-only";
 
-import { DISCOVERY_PROMPT } from "@/components/onboarding/discovery-prompt";
+import { DISCOVERY_PROMPT } from "@/lib/apps/discovery-prompt";
 import { config } from "@/config";
 import { track } from "@/lib/analytics";
 import { type AppDetail, type AppSummary, getAppService } from "@/lib/apps";
