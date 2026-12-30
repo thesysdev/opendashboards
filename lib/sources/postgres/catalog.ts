@@ -46,13 +46,14 @@ const PASSWORD_PLACEHOLDER = /^(?:\[[^\]]*\]|<[^>]*>|\*+|password|your[-_ ]?pass
  * isn't a Postgres URL.
  */
 export function parseConnectionString(input: string): ParsedConnectionString | null {
-  let url: URL;
-  try {
-    url = new URL(unwrapConnectionString(input));
-  } catch {
-    return null;
-  }
-  if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") return null;
+  const text = unwrapConnectionString(input);
+  // Two strings pasted one after the other: the second would read as the first one's password.
+  if ((text.match(/postgres(?:ql)?:\/\//gi)?.length ?? 0) > 1) return null;
+  const encoded = encodePassword(text);
+  const asIs = readUrl(text);
+  // No user, though there's one before an "@": a "#", "/" or "?" in the password ended the host early.
+  const url = asIs && (asIs.username || encoded === text) ? asIs : readUrl(encoded);
+  if (!url || (url.protocol !== "postgres:" && url.protocol !== "postgresql:")) return null;
 
   const fields: ParsedConnectionString = {};
   const host = url.hostname.replace(/^\[(.*)\]$/, "$1");
@@ -75,6 +76,30 @@ export function parseConnectionString(input: string): ParsedConnectionString | n
     fields.sslMode = "require";
   }
   return fields;
+}
+
+/** The URL, if it reads as one: null when it doesn't parse, or has a % that encodes nothing. */
+function readUrl(text: string): URL | null {
+  try {
+    const url = new URL(text);
+    for (const part of [url.hostname, url.pathname, url.username, url.password]) decodeURIComponent(part);
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The same string with its password percent-encoded, for one put in as it is.
+ * Services ask for it encoded, but show the string with a stand-in to replace,
+ * so people type the password over it. The password is everything from the
+ * first ":" after the user to the last "@".
+ */
+function encodePassword(text: string): string {
+  return text.replace(
+    /^(postgres(?:ql)?:\/\/[^:@/?#]*:)(.*)(@[^@]*)$/i,
+    (_, before: string, password: string, after: string) => before + encodeURIComponent(password) + after,
+  );
 }
 
 /**
@@ -119,6 +144,8 @@ export const POSTGRES_FLAVORS = {
     tile: "SB",
     blurb: "Your Supabase project's Postgres database",
     hostSuffixes: ["supabase.com", "supabase.co"],
+    // Where its own docs say which string to copy; the form links there instead of repeating them.
+    docs: "https://supabase.com/docs/guides/database/connecting-to-postgres#pooler-session-mode",
     // Supabase signs with its own certificate authority, which no system trusts.
     sslMode: "require",
     hostPlaceholder: "aws-0-us-east-1.pooler.supabase.com",
@@ -149,6 +176,7 @@ export const POSTGRES_FLAVORS = {
     databasePlaceholder: string;
     userPlaceholder: string;
     tip: string;
+    docs?: string;
   }
 >;
 

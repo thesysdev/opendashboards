@@ -23,13 +23,16 @@ export const threadTitleSchema = z
   .max(200)
   .transform((title) => title || "New chat");
 
+/** The most data sources an app can start with. */
+export const MAX_APP_SOURCES = 20;
+
 export const createAppSchema = z
   .object({
     prompt: promptSchema,
     connectionIds: z
       .array(z.uuid("Choose a data source."))
       .min(1, "Choose at least one data source.")
-      .max(20)
+      .max(MAX_APP_SOURCES, `Choose at most ${MAX_APP_SOURCES} data sources.`)
       .transform((ids) => [...new Set(ids)]),
   })
   .strict();

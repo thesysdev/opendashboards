@@ -185,7 +185,7 @@ export const mcpSource: ConnectionSource<McpConfig> = {
         return invalid({
           code: "auth_required",
           field: "apiKey",
-          message: "This server needs credentials. Enter an API key; servers that only offer an OAuth sign-in aren't supported yet.",
+          message: "This server needs credentials. Choose Sign in to connect with an account on it, or enter an API key.",
         });
       case "reauth_required":
         return invalid({

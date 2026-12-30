@@ -38,6 +38,9 @@ export function ConnectDialog({
   onOpenChange,
   secretMode,
   onCreated,
+  returnTo,
+  defaultSharing,
+  initialValues,
 }: {
   source: Pick<SourceOption, "type" | "flavor">;
   service?: McpServiceKey;
@@ -45,10 +48,24 @@ export function ConnectDialog({
   onOpenChange: (open: boolean) => void;
   secretMode: SecretMode;
   onCreated?: (id: string) => void;
+  /** For a source that signs in: where to come back to, who signs in at first, and fields filled in. Keyed sources ignore them. */
+  returnTo?: string;
+  defaultSharing?: "personal" | "org";
+  initialValues?: Record<string, string>;
 }) {
   const dialog = { mode: "create" as const, open, onOpenChange, secretMode, onCreated };
   if (source.type === "postgres") return <PostgresFormDialog {...dialog} flavor={source.flavor} />;
   if (source.type === "posthog") return <PostHogFormDialog {...dialog} />;
   // Keyed by preset, so switching between servers starts from a fresh form.
-  return <SourceFormDialog key={service ?? source.type} {...dialog} type={source.type} service={service} />;
+  return (
+    <SourceFormDialog
+      key={service ?? source.type}
+      {...dialog}
+      type={source.type}
+      service={service}
+      returnTo={returnTo}
+      defaultSharing={defaultSharing}
+      initialValues={initialValues}
+    />
+  );
 }

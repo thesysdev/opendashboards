@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2Icon, TriangleAlertIcon } from "lucide-react";
+import { ExternalLinkIcon, Loader2Icon, TriangleAlertIcon } from "lucide-react";
 import { useId, useState, useTransition } from "react";
 import { toast } from "sonner";
 
@@ -72,6 +72,8 @@ const EMPTY: Values = {
   sslMode: "verify-full",
 };
 
+const MISSING_PASSWORD = "Put your database password in the string, in place of the placeholder.";
+
 const READ_ONLY_ROLE_SQL = `CREATE ROLE dashboards_reader LOGIN PASSWORD '…';
 GRANT CONNECT ON DATABASE your_db TO dashboards_reader;
 GRANT USAGE ON SCHEMA public TO dashboards_reader;
@@ -85,6 +87,8 @@ export function PostgresFormDialog(props: Props) {
   const { open, onOpenChange, secretMode } = props;
   const replacing = props.mode === "replace";
   const flavor = props.mode === "create" && props.flavor ? POSTGRES_FLAVORS[props.flavor] : null;
+  // Supabase is one line: its Session pooler string says everything, so there's nothing else to fill in or choose.
+  const simple = props.mode === "create" && props.flavor === "supabase";
   const initial: Values = flavor ? { ...EMPTY, sslMode: flavor.sslMode } : EMPTY;
 
   const [values, setValues] = useState<Values>(initial);
@@ -122,6 +126,7 @@ export function PostgresFormDialog(props: Props) {
   /** Fills the fields from a pasted postgres:// URL. The URL itself is never sent. */
   function applyConnectionString(text: string) {
     setConnectionString(text);
+    if (simple) return applyWholeString(text);
     if (!text.trim()) return setPasteNote(null);
     const parsed = parseConnectionString(text);
     if (!parsed) return setPasteNote("That isn't a postgres:// connection string.");
@@ -147,6 +152,20 @@ export function PostgresFormDialog(props: Props) {
     setPasteNote(parsed.passwordMissing ? "Filled in the fields below, except the password." : "Filled in the fields below. Check them, then test.");
   }
 
+  /**
+   * The one-line form: the string is the whole connection, so each one replaces
+   * everything the last one said. What it leaves out stays empty, and is asked
+   * for, rather than kept from a string that's no longer there.
+   */
+  function applyWholeString(text: string) {
+    const { passwordMissing, sslMode: _sslMode, port, ...parsed } = parseConnectionString(text) ?? {};
+    const next: Values = { ...initial, ...parsed, ...(port !== undefined && { port: String(port) }) };
+    // Encryption is always the service's own setting: there's no switch here to change what a string asked for.
+    setValues({ ...next, name: suggestConnectionName(next) });
+    setFieldErrors(passwordMissing ? { password: MISSING_PASSWORD } : {});
+    setFormError(null);
+  }
+
   /** A whole connection string typed or pasted into Host is treated as one. */
   function updateHost(text: string) {
     if (looksLikeConnectionString(text) && parseConnectionString(text)) return applyConnectionString(text);
@@ -159,6 +178,11 @@ export function PostgresFormDialog(props: Props) {
    */
   function validate(): Partial<Record<ConnectionField, string>> {
     const errors: Partial<Record<ConnectionField, string>> = {};
+    if (simple) {
+      if (!connectionString.trim()) return { host: "Paste your Session pooler connection string." };
+      if (!parseConnectionString(connectionString)) return { host: "That isn't a postgres:// connection string." };
+      if (!values.password) return { password: MISSING_PASSWORD };
+    }
     const password = passwordSchema.safeParse(values.password);
     if (!password.success) errors.password = password.error.issues[0]?.message;
     // Hosted services always need one, and a login without it counts as a failed attempt there.
@@ -252,11 +276,53 @@ export function PostgresFormDialog(props: Props) {
                 ? `Enter the new password for ${props.connection.name}. The host, database and user stay the same.`
                 : "OpenDashboards runs read-only queries against your database to build dashboards."}
             </DialogDescription>
-            {flavor && <p className="text-sm text-muted-foreground">{flavor.tip}</p>}
+            {flavor && !simple && <p className="text-sm text-muted-foreground">{flavor.tip}</p>}
           </DialogHeader>
 
           <FieldGroup className="my-6 gap-5">
-            {!replacing && (
+            {simple && (
+              <Field data-invalid={Object.values(fieldErrors).some(Boolean) || undefined}>
+                <FieldLabel htmlFor={ids.url}>Session pooler connection string</FieldLabel>
+                <Input
+                  id={ids.url}
+                  value={connectionString}
+                  onChange={(e) => applyConnectionString(e.target.value)}
+                  placeholder="postgresql://postgres.your-project-ref:password@aws-0-us-east-1.pooler.supabase.com:5432/postgres"
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={Object.values(fieldErrors).some(Boolean) || undefined}
+                  autoFocus
+                  className="font-mono text-[0.8125rem]"
+                />
+                <FieldDescription>
+                  Copy your project&apos;s{" "}
+                  <a
+                    href={POSTGRES_FLAVORS.supabase.docs}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="inline-flex items-center gap-0.5 font-medium text-foreground underline-offset-2 hover:underline"
+                  >
+                    Session pooler string
+                    <ExternalLinkIcon className="size-3" aria-hidden />
+                  </a>{" "}
+                  and put your password in it as it is. A read-only database user is preferred.
+                </FieldDescription>
+                {/* One line, so whatever the test says about any part of it shows here. */}
+                <FieldError>{[...new Set(Object.values(fieldErrors).filter(Boolean))].join(" ")}</FieldError>
+                {/* The bigger problem, whatever else is wrong; once a test has said it under the field, not twice. */}
+                {isSupabaseDirectHost(values.host) && !fieldErrors.host && (
+                  <p role="status" className="flex gap-2 rounded-lg border px-3 py-2 text-sm">
+                    <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden />
+                    <span>
+                      This is Supabase&apos;s direct connection string. OpenDashboards can&apos;t reach it over IPv6, so it only
+                      works with the project&apos;s IPv4 add-on. Use the Session pooler string instead.
+                    </span>
+                  </p>
+                )}
+              </Field>
+            )}
+
+            {!replacing && !simple && (
               <>
                 <Field>
                   <FieldLabel htmlFor={ids.url}>Connection string</FieldLabel>
@@ -315,25 +381,27 @@ export function PostgresFormDialog(props: Props) {
               </>
             )}
 
-            <Field data-invalid={!!fieldErrors.password || undefined}>
-              <FieldLabel htmlFor={ids.password}>Password</FieldLabel>
-              <Input
-                id={ids.password}
-                type="password"
-                value={values.password}
-                onChange={(e) => update("password", e.target.value)}
-                autoComplete="off"
-                aria-invalid={!!fieldErrors.password || undefined}
-                autoFocus={replacing}
-              />
-              {/* Hosted services always need a password, so the hint would contradict the error for leaving it empty. */}
-              {!flavor && !flavorOf(values.host) && (
-                <FieldDescription>Leave empty for a server that doesn&apos;t need one.</FieldDescription>
-              )}
-              <FieldError>{fieldErrors.password}</FieldError>
-            </Field>
+            {!simple && (
+              <Field data-invalid={!!fieldErrors.password || undefined}>
+                <FieldLabel htmlFor={ids.password}>Password</FieldLabel>
+                <Input
+                  id={ids.password}
+                  type="password"
+                  value={values.password}
+                  onChange={(e) => update("password", e.target.value)}
+                  autoComplete="off"
+                  aria-invalid={!!fieldErrors.password || undefined}
+                  autoFocus={replacing}
+                />
+                {/* Hosted services always need a password, so the hint would contradict the error for leaving it empty. */}
+                {!flavor && !flavorOf(values.host) && (
+                  <FieldDescription>Leave empty for a server that doesn&apos;t need one.</FieldDescription>
+                )}
+                <FieldError>{fieldErrors.password}</FieldError>
+              </Field>
+            )}
 
-            {!replacing && (
+            {!replacing && !simple && (
               <CertificateCheckField
                 value={values.sslMode}
                 onChange={(mode) => update("sslMode", mode)}
@@ -342,7 +410,7 @@ export function PostgresFormDialog(props: Props) {
               />
             )}
 
-            {!replacing && (
+            {!replacing && !simple && (
               <details className="group rounded-lg border px-3 py-2 text-sm">
                 <summary className="cursor-pointer text-muted-foreground select-none group-open:mb-2">
                   Use a read-only user (recommended)

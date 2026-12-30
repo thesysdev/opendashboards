@@ -19,8 +19,10 @@ export type PostgresErrorCode =
   | "host_ipv6_only"
   /** Nothing answered, the connection was refused, or the server is full. */
   | "unreachable"
-  /** Connecting or the test query took too long. */
+  /** Connecting took too long. */
   | "timeout"
+  /** Connected, but a query ran longer than we allow and was stopped. */
+  | "query_timeout"
   /** The server asked for a password and none was given. */
   | "password_required"
   /** Supabase's pooler has no project or user by this name: usually a user without its project ref. */
@@ -122,7 +124,7 @@ export function toPostgresError(error: unknown): PostgresError {
     case "57P03":
       return new PostgresError("unreachable", message);
     case "57014":
-      return new PostgresError("timeout", message);
+      return new PostgresError("query_timeout", message);
     case "25006":
       return new PostgresError("bad_query", "Queries are read-only: only SELECT is allowed.");
     // Node network errors.
@@ -147,6 +149,8 @@ export function toPostgresError(error: unknown): PostgresError {
   if (TLS_CODES.test(code) || /certificate|self[- ]signed|SSL/i.test(message)) {
     return new PostgresError("tls_failed", message);
   }
+  // The driver's own limit on a query, for when the server's didn't stop it.
+  if (/query read timeout/i.test(message)) return new PostgresError("query_timeout", message);
   if (/timeout|timed out/i.test(message)) return new PostgresError("timeout", message);
   if (/terminated unexpectedly|Connection terminated/i.test(message)) {
     return new PostgresError("unreachable", message);
