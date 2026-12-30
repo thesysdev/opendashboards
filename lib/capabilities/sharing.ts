@@ -7,7 +7,7 @@ import { shareDashboardsWithApp } from "@/lib/dashboards";
 import type { AppMemberAccess, AppTeamAccess } from "@/lib/db/schema";
 import { type Decision, decide, refusal } from "@/lib/orgs/policy";
 
-import { type Actor, reachesApp } from "./actor";
+import type { Actor } from "./actor";
 import { getApp } from "./apps";
 
 /** Who can open an app: the whole workspace, teammates by name, and guests by email. For whoever can change it. */
@@ -62,7 +62,7 @@ export async function shareAppWithMember(actor: Actor, input: { id: string; memb
 
 /** Takes back what an app gave one teammate by name. */
 export async function unshareAppWithMember(actor: Actor, input: { id: string; memberId: string }): Promise<AppResult> {
-  return (await reachesApp(actor, input.id)) ? getAppService().unshareWithMember(actor.userId, input) : notFound();
+  return getAppService().unshareWithMember(actor.userId, input);
 }
 
 /** Lets someone outside the workspace view an app, by email. */
@@ -76,5 +76,5 @@ export async function addAppGuest(actor: Actor, input: { id: string; email: stri
 
 /** Takes a guest's access to an app away. For whoever can change the app, and the workspace's admins. */
 export async function removeAppGuest(actor: Actor, input: { id: string; email: string }): Promise<AppResult> {
-  return (await reachesApp(actor, input.id)) ? getAppService().removeGuest(actor.userId, input) : notFound();
+  return getAppService().removeGuest(actor.userId, input);
 }

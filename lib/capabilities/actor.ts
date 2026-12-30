@@ -1,7 +1,7 @@
 import "server-only";
 
 import { getDb } from "@/lib/db";
-import { appFacts, isUuid, workspaceFacts } from "@/lib/orgs/access";
+import { workspaceFacts } from "@/lib/orgs/access";
 import { decide, refusal } from "@/lib/orgs/policy";
 import { getGate } from "@/lib/plans";
 
@@ -17,12 +17,7 @@ import { getGate } from "@/lib/plans";
  */
 
 /** Who something is done for. From the session or the agent's sign-in, never from arguments. */
-export type Actor = {
-  userId: string;
-  email: string;
-  /** Only this workspace, for an agent that was let into just one. Unset: every workspace they're in. */
-  within?: string | null;
-};
+export type Actor = { userId: string; email: string };
 
 /** What a capability gives back. The services' own results all fit it. */
 export type Failure = {
@@ -43,19 +38,8 @@ export const NO_WORKSPACE = "This workspace doesn't exist, or you aren't a membe
 export const NO_CONNECTION = "This connection doesn't exist or was deleted.";
 export const NO_DASHBOARD = "This dashboard doesn't exist or was deleted.";
 
-/** Whether the actor may reach into a workspace at all. Membership is each service's own check. */
-export const reachesWorkspace = (actor: Actor, orgId: unknown): orgId is string => isUuid(orgId) && (!actor.within || actor.within === orgId);
-
-/** Whether the actor may reach an app: any the person can open, or only those in the one workspace the agent was let into. */
-export async function reachesApp(actor: Actor, appId: unknown): Promise<boolean> {
-  if (!isUuid(appId)) return false;
-  if (!actor.within) return true;
-  return (await appFacts(getDb(), actor.userId, appId))?.orgId === actor.within;
-}
-
 /** The actor in a workspace, as the policy's facts, or a refusal when they can't see it. */
 export async function workspaceOf(actor: Actor, orgId: string) {
-  if (!reachesWorkspace(actor, orgId)) return refuse("not_found", NO_WORKSPACE);
   const facts = await workspaceFacts(getDb(), actor.userId, orgId);
   const viewing = decide("workspace", "view", facts);
   return viewing.allowed ? done({ orgId, facts }) : refusal(viewing);

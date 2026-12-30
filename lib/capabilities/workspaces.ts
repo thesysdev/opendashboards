@@ -5,18 +5,18 @@ import { identifyWorkspace, track } from "@/lib/analytics";
 import { deleteDashboardsInCloud } from "@/lib/dashboards";
 import { logError } from "@/lib/log";
 import { getOrgService, type OrgDetail, type OrgSummary } from "@/lib/orgs";
-import { fail, notFound, type OrgResult } from "@/lib/orgs/errors";
+import { fail, type OrgResult } from "@/lib/orgs/errors";
 import { getPlans } from "@/lib/plans";
 
-import { type Actor, reachesWorkspace } from "./actor";
+import type { Actor } from "./actor";
 
 export async function listWorkspaces(actor: Actor): Promise<OrgSummary[]> {
-  return (await getOrgService().list(actor.userId)).filter((org) => reachesWorkspace(actor, org.id));
+  return getOrgService().list(actor.userId);
 }
 
 /** A workspace with its members and pending invites, for any of its members. */
 export async function getWorkspace(actor: Actor, orgId: string): Promise<OrgDetail | null> {
-  return reachesWorkspace(actor, orgId) ? getOrgService().get(actor.userId, orgId) : null;
+  return getOrgService().get(actor.userId, orgId);
 }
 
 /**
@@ -25,7 +25,6 @@ export async function getWorkspace(actor: Actor, orgId: string): Promise<OrgDeta
  * which they buy on its own page. Without `input` it's named after them.
  */
 export async function createWorkspace(actor: Actor, input?: unknown, { first = false }: { first?: boolean } = {}): Promise<OrgResult<{ id: string }>> {
-  if (actor.within) return fail({ code: "forbidden", message: "This agent was let into one workspace only, so it can't create another." });
   const plans = first ? null : getPlans();
   if (plans && !(await plans.mayCreateFree(actor.userId))) {
     // No workspace yet, so no group: the person's own event.
@@ -41,7 +40,7 @@ export async function createWorkspace(actor: Actor, input?: unknown, { first = f
 }
 
 export async function renameWorkspace(actor: Actor, input: { orgId: string; name: string }): Promise<OrgResult> {
-  return reachesWorkspace(actor, input.orgId) ? getOrgService().rename(actor.userId, input) : notFound();
+  return getOrgService().rename(actor.userId, input);
 }
 
 /**
@@ -55,7 +54,6 @@ export async function departWithCloud(
   departure: { orgId: string; userId: string },
   end: () => Promise<OrgResult>,
 ): Promise<OrgResult<{ dashboards: number }>> {
-  if (!reachesWorkspace(actor, departure.orgId)) return notFound();
   const plan = await getOrgService().dashboardsToDeleteOnDeparture(actor.userId, departure);
   if (!plan.ok) return plan;
   if (!(await deleteDashboardsInCloud(plan.data.artifactIds))) {
@@ -80,7 +78,6 @@ export async function leaveWorkspace(actor: Actor, { orgId }: { orgId: string })
  */
 export async function deleteWorkspace(actor: Actor, input: { orgId: string; name: string }): Promise<OrgResult> {
   const { orgId } = input;
-  if (!reachesWorkspace(actor, orgId)) return notFound();
   const orgs = getOrgService();
   const plan = await orgs.dashboardsToDelete(actor.userId, input);
   if (!plan.ok) return plan;

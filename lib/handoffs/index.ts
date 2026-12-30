@@ -15,7 +15,7 @@ export function getHandoffService() {
 }
 
 /** Where the person finishes one, as a link they can open from anywhere. */
-export const handoffUrl = (handoff: Handoff & { orgId: string }) => new URL(handoffPath(handoff.orgId, handoff.id), config().appOrigin).href;
+export const handoffUrl = (handoff: Handoff) => new URL(handoffPath(handoff.orgId, handoff.id), config().appOrigin).href;
 
 const HANDOFF_PATH = /^\/w\/[0-9a-f-]{36}\/handoff\/([0-9a-f-]{36})$/;
 

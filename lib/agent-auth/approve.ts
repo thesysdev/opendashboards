@@ -6,10 +6,9 @@ import { and, eq, lt } from "drizzle-orm";
 
 import type { Database } from "@/lib/db";
 import { agentAuthOauthClient, agentAuthSession, agentAuthUser } from "@/lib/db/schema";
-import type { Level } from "@/lib/tools/define";
 
 import { AGENT_AUTH_PATH, type AgentAuth } from ".";
-import { createAgentConnections } from "./connections";
+import { nameOf } from "./connections";
 
 /*
  * Between our own sign-in and Better Auth's. The person is whoever our auth
@@ -83,24 +82,18 @@ export async function readApproval(auth: AgentAuth, db: Database, search: string
   };
 }
 
-/** Its name as one short line: no control or direction-changing characters that could rewrite the page around it. */
-const nameOf = (name: string | null) => name?.replace(/[\p{C}\s]+/gu, " ").trim().slice(0, 60) || "An unnamed agent";
-
 /** The person's answer. Returns where to send them: back to the agent, with its code or a no. */
 export async function answerApproval(
   auth: AgentAuth,
   db: Database,
   userId: string,
   search: string,
-  answer: { level: Level; orgId: string | null } | null,
-): Promise<{ url: string; clientName: string } | null> {
+  allow: boolean,
+): Promise<{ url: string } | null> {
   const approval = await readApproval(auth, db, search);
   if (!approval) return null;
-  const { clientId, clientName } = approval.request;
-  const { url } = await auth.api.oauth2Consent({ body: { accept: answer !== null, oauth_query: approval.query }, headers: await sessionHeaders(auth, db, userId) });
-  // Its code is only on its way once this returns, so no call can come before this is written.
-  if (answer) await createAgentConnections({ db }).allow(userId, { clientId, clientName, ...answer });
-  return { url, clientName };
+  const { url } = await auth.api.oauth2Consent({ body: { accept: allow, oauth_query: approval.query }, headers: await sessionHeaders(auth, db, userId) });
+  return { url };
 }
 
 /** What Better Auth serves without a person, by path under AGENT_AUTH_PATH. Everything else it can do stays closed. */

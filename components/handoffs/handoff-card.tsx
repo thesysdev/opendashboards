@@ -2,17 +2,15 @@
 
 import { CircleCheckIcon, CircleSlashIcon, Loader2Icon } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { useId, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 
 import { signInToConnectionAction } from "@/app/(app)/connections/actions";
-import { cancelHandoffAction, confirmHandoffAction, finishConnectionHandoffAction } from "@/app/(app)/handoffs/actions";
+import { cancelHandoffAction, finishConnectionHandoffAction } from "@/app/(app)/handoffs/actions";
 import { ConnectDialog } from "@/components/connections/add-connection-button";
 import { PostHogFormDialog, type SecretMode } from "@/components/connections/connection-form-dialog";
 import { PostgresFormDialog } from "@/components/connections/postgres-form-dialog";
 import { SourceFormDialog } from "@/components/connections/source-form-dialog";
 import { Button } from "@/components/ui/button";
-import { Field, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import type { HandoffStep } from "@/lib/handoffs/run";
 import type { HandoffStatus } from "@/lib/handoffs/types";
 
@@ -44,15 +42,12 @@ type Props = { id: string; orgId: string; step: HandoffStep; secretMode: SecretM
 export function HandoffCard({ id, orgId, step, secretMode }: Props) {
   const [ended, setEnded] = useState<"done" | "cancelled" | null>(null);
   const [open, setOpen] = useState(false);
-  const [typed, setTyped] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const pathname = usePathname();
-  const inputId = useId();
   if (ended) return <HandoffMessage status={ended} />;
 
   const { title, detail, button } = wordsFor(step);
-  const retype = step.kind === "confirm" ? step.retype : undefined;
 
   const end = (call: () => Promise<{ ok: true } | { ok: false; error: { message: string } }>, as: "done" | "cancelled") =>
     startTransition(async () => {
@@ -64,7 +59,6 @@ export function HandoffCard({ id, orgId, step, secretMode }: Props) {
   const finish = (connectionId: string) => end(() => finishConnectionHandoffAction({ id, connectionId }), "done");
 
   function go() {
-    if (step.kind === "confirm") return end(() => confirmHandoffAction({ id, ...(retype !== undefined ? { typed } : {}) }), "done");
     if (step.kind !== "sign_in") return setOpen(true);
     startTransition(async () => {
       setError(null);
@@ -79,12 +73,6 @@ export function HandoffCard({ id, orgId, step, secretMode }: Props) {
       <p className="text-xs font-medium text-muted-foreground">Your agent asked for this</p>
       <h1 className="mt-1.5 text-xl font-bold tracking-tight break-words">{title}</h1>
       <p className="mt-2 text-sm text-muted-foreground">{detail}</p>
-      {retype !== undefined && (
-        <Field className="mt-5">
-          <FieldLabel htmlFor={inputId}>Type {retype} to confirm</FieldLabel>
-          <Input id={inputId} value={typed} onChange={(event) => setTyped(event.target.value)} autoComplete="off" spellCheck={false} />
-        </Field>
-      )}
       {error && (
         <p role="alert" className="mt-4 text-sm text-destructive">
           {error}
@@ -94,11 +82,7 @@ export function HandoffCard({ id, orgId, step, secretMode }: Props) {
         <Button variant="outline" disabled={pending} onClick={() => end(() => cancelHandoffAction({ id }), "cancelled")}>
           Cancel
         </Button>
-        <Button
-          variant={step.kind === "confirm" && step.destructive ? "destructive" : "default"}
-          disabled={pending || (retype !== undefined && typed !== retype)}
-          onClick={go}
-        >
+        <Button disabled={pending} onClick={go}>
           {pending && <Loader2Icon className="animate-spin" aria-hidden />}
           {button}
         </Button>
@@ -126,8 +110,6 @@ function wordsFor(step: HandoffStep): { title: string; detail: string; button: s
       return { title: `Sign in to ${step.connection.name}`, detail: `You go to ${step.connection.source.split(" · ")[0]}'s own page, then come back here. Your agent never sees your password.`, button: "Sign in" };
     case "replace_credential":
       return { title: `Enter a new key for ${step.connection.name}`, detail: "It's tested before it's saved. Your agent never sees it.", button: "Continue" };
-    case "confirm":
-      return { title: step.title, detail: step.detail, button: step.confirm };
   }
 }
 

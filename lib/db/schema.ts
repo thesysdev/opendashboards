@@ -403,17 +403,18 @@ export const stripeEvents = pgTable("stripe_events", {
 
 /**
  * Something an agent (the Build chat, or one connected over MCP) needs the
- * person to do themselves: connect a source, sign in, confirm something that
- * can't be undone. It has a page in the workspace, for that one person, and
- * can be finished once. Kept after, so the agent can ask how it went.
+ * person to do themselves: connect a source, sign in, enter a new key. It has
+ * a page in the workspace, for that one person, and can be finished once. Kept
+ * after, so the agent can ask how it went.
  */
 export const handoffs = pgTable(
   "handoffs",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     userId: text("user_id").notNull(),
-    /** Null once its workspace is deleted, which may be what it confirmed. */
-    orgId: uuid("org_id").references(() => orgs.id, { onDelete: "set null" }),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => orgs.id, { onDelete: "cascade" }),
     /** What it asks for (HandoffRequest in lib/handoffs/types.ts), nothing secret. */
     request: jsonb("request").notNull(),
     status: text("status").$type<"waiting" | "done" | "cancelled">().notNull().default("waiting"),
@@ -468,30 +469,6 @@ export const dashboardViews = pgTable(
     seenAt: timestamp("seen_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [primaryKey({ columns: [table.userId, table.dashboardId] })],
-);
-
-/**
- * An agent someone let in over MCP, and what it may do as them: looked up on
- * every call, so disconnecting it ends its access at once. Its sign-in itself
- * is Better Auth's (agent-auth-schema.ts).
- */
-export const agentConnections = pgTable(
-  "agent_connections",
-  {
-    userId: text("user_id").notNull(),
-    /** Its OAuth client id: a URL of its maker's, or one we gave it when it registered. */
-    clientId: text("client_id").notNull(),
-    /** What it calls itself. Not checked by anyone. */
-    clientName: text("client_name").notNull(),
-    /** The most it may do (LEVELS in lib/tools/define.ts), whatever the person may. */
-    level: text("level").$type<"read" | "build" | "manage">().notNull(),
-    /** The one workspace it's kept to. Null: every workspace the person can reach. */
-    orgId: uuid("org_id").references(() => orgs.id, { onDelete: "cascade" }),
-    /** Tokens from before this are refused: they're from a connection that ended. */
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
-  },
-  (table) => [primaryKey({ columns: [table.userId, table.clientId] })],
 );
 
 export * from "./agent-auth-schema";

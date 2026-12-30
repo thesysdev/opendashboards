@@ -3,14 +3,13 @@ import "server-only";
 import { track } from "@/lib/analytics";
 import type { OrgRole } from "@/lib/db/schema";
 import { getOrgService } from "@/lib/orgs";
-import { notFound, type OrgResult } from "@/lib/orgs/errors";
+import type { OrgResult } from "@/lib/orgs/errors";
 
-import { type Actor, reachesWorkspace } from "./actor";
+import type { Actor } from "./actor";
 import { departWithCloud } from "./workspaces";
 
 /** Adds someone by email: at once if they have an account, otherwise when they first sign in. */
 export async function inviteMember(actor: Actor, input: { orgId: string; email: string; role: OrgRole }): Promise<OrgResult<{ status: "added" | "invited" }>> {
-  if (!reachesWorkspace(actor, input.orgId)) return notFound();
   const result = await getOrgService().invite(actor.userId, input);
   // The role and whether they already had an account: never the email.
   if (result.ok) track(actor.userId, "workspace_member_invited", { status: result.data.status, role: input.role }, input.orgId);
@@ -18,11 +17,11 @@ export async function inviteMember(actor: Actor, input: { orgId: string; email: 
 }
 
 export async function revokeInvite(actor: Actor, input: { orgId: string; email: string }): Promise<OrgResult> {
-  return reachesWorkspace(actor, input.orgId) ? getOrgService().revokeInvite(actor.userId, input) : notFound();
+  return getOrgService().revokeInvite(actor.userId, input);
 }
 
 export async function changeMemberRole(actor: Actor, input: { orgId: string; userId: string; role: OrgRole }): Promise<OrgResult> {
-  return reachesWorkspace(actor, input.orgId) ? getOrgService().changeRole(actor.userId, input) : notFound();
+  return getOrgService().changeRole(actor.userId, input);
 }
 
 /** Removes someone from a workspace, with every app they own in it. */

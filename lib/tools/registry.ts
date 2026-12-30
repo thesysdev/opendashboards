@@ -13,7 +13,6 @@ import { parseArgs, ToolError } from "./error";
 import { handoffTools } from "./handoffs";
 import { memberTools } from "./members";
 import { sharingTools } from "./sharing";
-import { skillTools } from "./skills";
 import { workspaceTools } from "./workspaces";
 
 /*
@@ -26,7 +25,6 @@ let all: Tool[] | undefined;
 
 export function agentTools(): Tool[] {
   all ??= [
-    ...skillTools,
     ...workspaceTools,
     ...memberTools,
     ...connectionTools,
@@ -48,7 +46,6 @@ function exploring(tool: DataTool): Tool {
     title: titleOf(tool.name),
     description: tool.description,
     parameters: tool.parameters,
-    level: "read",
     // A source's tools only read: queries are read-only, and an MCP server's writing tools are refused.
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     async run(args, { actor, signal }) {

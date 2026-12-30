@@ -70,7 +70,7 @@ export const dashboardTools = [
     title: "List dashboards",
     description: "The dashboards in an app: id, title and address.",
     input: z.object({ app: ids.app }),
-    level: "read",
+    readOnly: true,
     run: async ({ app: id }, { actor }) => {
       const found = await getApp(actor, id);
       const app = unwrap(found ? { ok: true, data: found } : refuse("not_found", NO_APP));
@@ -86,7 +86,7 @@ export const dashboardTools = [
       "How a dashboard is made: its program in OpenUI Lang, with every section, component and title and the exact query behind each one, plus what each component draws. It has no data in it. " +
       "Read it to explain where a number comes from or to plan an edit. To see what the user sees, use view_dashboard.",
     input: z.object({ dashboard: ids.dashboard }),
-    level: "read",
+    readOnly: true,
     run: async ({ dashboard: ref }, { actor }) => {
       const { id, appId, title, description, program } = unwrap(await dashboards.getDashboardDefinition(actor, ref));
       const truncated = program.length > MAX_PROGRAM_CHARS;
@@ -113,7 +113,7 @@ export const dashboardTools = [
       dashboard: ids.dashboard,
       filters: z.record(z.string(), z.unknown()).optional().describe('Filter values by name, as this tool returns them, e.g. {"$region": "EMEA"}. The rest keep their defaults.'),
     }),
-    level: "read",
+    readOnly: true,
     openWorld: true,
     run: async ({ dashboard: ref, filters }, { actor, signal }) => {
       const { dashboard, filtersFrom, pageErrors, ...view } = unwrap(await dashboards.viewDashboard(actor, ref, { filters, signal }));
@@ -150,7 +150,6 @@ export const dashboardTools = [
             "Leave out its title and description: OpenDashboards draws those above it.",
         ),
     }),
-    level: "build",
     openWorld: true,
     run: ({ app, title, description, prompt }, call) => build({ kind: "create", appId: app, title, description, prompt }, call),
   }),
@@ -162,7 +161,6 @@ export const dashboardTools = [
       "The dashboard builder calls the connection's tools itself and writes the queries. " +
       "Returns once the change is saved, or says it's still building (then call get_build) or why it couldn't be made.",
     input: z.object({ dashboard: ids.dashboard, prompt: z.string().trim().min(1).max(20_000).describe("What to change.") }),
-    level: "build",
     openWorld: true,
     run: ({ dashboard, prompt }, call) => build({ kind: "edit", dashboard, prompt }, call),
   }),
@@ -171,7 +169,7 @@ export const dashboardTools = [
     title: "Wait for a dashboard build",
     description: 'How a create_dashboard or edit_dashboard that answered "building" is going. Waits a while for it to finish; call it again if it\'s still building.',
     input: z.object({ build: z.uuid().describe("The build's id, from create_dashboard or edit_dashboard.") }),
-    level: "read",
+    readOnly: true,
     run: async ({ build: id }, call) => {
       const until = Date.now() + (call.waitMs ?? 0);
       for (;;) {
@@ -191,7 +189,6 @@ export const dashboardTools = [
       title: dashboardTitleSchema.optional(),
       description: dashboardDescriptionSchema.optional().describe("An empty one clears it."),
     }),
-    level: "build",
     run: async ({ dashboard, title, description }, { actor }) => {
       if (title === undefined && description === undefined) throw new ToolError("bad_args", "Give a new title, a new description, or both.");
       unwrap(await dashboards.updateDashboard(actor, dashboard, { ...(title !== undefined ? { title } : {}), ...(description !== undefined ? { description: description || null } : {}) }));
@@ -203,7 +200,6 @@ export const dashboardTools = [
     title: "Delete a dashboard",
     description: "Deletes a dashboard, permanently, for everyone. Use it only when the user asks to delete that dashboard.",
     input: z.object({ dashboard: ids.dashboard }),
-    level: "manage",
     destructive: true,
     run: async ({ dashboard }, { actor }) => {
       unwrap(await dashboards.deleteDashboard(actor, dashboard));

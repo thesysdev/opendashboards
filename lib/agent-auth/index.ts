@@ -16,14 +16,14 @@ import { logError } from "@/lib/log";
  * How agents sign in: OpenDashboards as an OAuth server for its own MCP
  * server, with Better Auth. It never signs people in: whoever our own auth
  * provider says is there approves an agent (./approve), whatever that provider
- * is. What an approved agent may do is ours too (./connections).
+ * is. Which agents someone let in is ours too (./connections).
  */
 
 export const AGENT_AUTH_PATH = "/agent-auth";
 export const MCP_PATH = "/mcp";
 export const APPROVE_PATH = "/oauth/approve";
 
-/** The one thing an agent can ask for. How much it may do is the person's choice, not the agent's. */
+/** The one thing an agent can ask for: to work as the person. */
 export const SCOPE = "opendashboards";
 const SCOPES = [SCOPE, "offline_access"];
 

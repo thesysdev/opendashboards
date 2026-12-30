@@ -23,19 +23,13 @@ import { logError } from "@/lib/log";
 import { appFacts } from "@/lib/orgs/access";
 import { decide, refusal } from "@/lib/orgs/policy";
 
-import { type Actor, buildingPaused, done, NO_APP, NO_DASHBOARD, type Outcome, reachesApp, refuse } from "./actor";
+import { type Actor, buildingPaused, done, NO_APP, NO_DASHBOARD, type Outcome, refuse } from "./actor";
 
 const CLOUD_FAILED = "OpenUI Cloud couldn't be reached. Try again.";
 
 /** A dashboard by its own id or its OpenUI Cloud id, with what the actor may do in its app. */
 export async function getDashboard(actor: Actor, ref: string): Promise<DashboardRef | null> {
-  const found = await getDashboardService().find(actor.userId, ref);
-  return found && (!actor.within || found.grant.orgId === actor.within) ? found : null;
-}
-
-/** An app's dashboards, in sidebar order. */
-export async function listDashboards(actor: Actor, appId: string) {
-  return (await reachesApp(actor, appId)) ? getDashboardService().list(actor.userId, appId) : [];
+  return getDashboardService().find(actor.userId, ref);
 }
 
 /** How a dashboard is made: its program in OpenUI Lang. For whoever can change it, as with Sources on the page. */
@@ -154,7 +148,7 @@ export async function startBuild(actor: Actor, request: BuildRequest, hooks: Bui
   const editing = request.kind === "edit" ? await getDashboard(actor, request.dashboard) : null;
   if (request.kind === "edit" && !editing) return refuse("not_found", NO_DASHBOARD);
   const appId = request.kind === "create" ? request.appId : editing!.appId;
-  const app = (await reachesApp(actor, appId)) ? await appFacts(getDb(), actor.userId, appId) : null;
+  const app = await appFacts(getDb(), actor.userId, appId);
   if (!app) return refuse("not_found", NO_APP);
   const building = decide("app", "build", app.facts);
   if (!building.allowed) return refusal(building);
@@ -237,9 +231,9 @@ const sentenceOf = (response: string) => response.split("]]>openui")[0].trim();
 const saysFailed = (said: string, request: BuildRequest) =>
   /\b(couldn['’]t|could not|failed|wasn['’]t|was not|not saved)\b/i.test(request.kind === "create" ? said.replaceAll(request.title, "") : said.replace(/"[^"]*"/g, ""));
 
-/** How a build is going, for anyone who can open its app. */
+/** How a build the actor started is going. */
 export async function getBuild(actor: Actor, id: string): Promise<BuildState | null> {
   const build = await builds().get(id);
-  return build && build.userId === actor.userId && (await reachesApp(actor, build.appId)) ? build : null;
+  return build && build.userId === actor.userId ? build : null;
 }
 

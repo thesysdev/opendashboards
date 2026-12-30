@@ -6,7 +6,6 @@ import { getConnection, mayConnect, mayRenew } from "@/lib/capabilities/connecti
 import { ANY_MCP_SERVER, CATALOG_CATEGORIES, type CatalogEntry } from "@/lib/sources/directory";
 import type { ConnectionType } from "@/lib/sources/catalog";
 
-import { type Confirmation, confirmationFor } from "./confirmations";
 import { getHandoffService } from ".";
 import type { Handoff } from "./types";
 
@@ -14,11 +13,10 @@ import type { Handoff } from "./types";
 export type HandoffStep =
   | { kind: "connect_source"; entry: CatalogEntry }
   | { kind: "sign_in"; connection: { id: string; name: string; source: string } }
-  | { kind: "replace_credential"; connection: { id: string; name: string; type: ConnectionType } }
-  | ({ kind: "confirm" } & Confirmation);
+  | { kind: "replace_credential"; connection: { id: string; name: string; type: ConnectionType } };
 
 /** The step a waiting handoff asks for, or why it can't be done any more. */
-export async function stepOf(actor: Actor, handoff: Handoff & { orgId: string }): Promise<Outcome<HandoffStep>> {
+export async function stepOf(actor: Actor, handoff: Handoff): Promise<Outcome<HandoffStep>> {
   const { request } = handoff;
   switch (request.kind) {
     case "connect_source": {
@@ -35,38 +33,6 @@ export async function stepOf(actor: Actor, handoff: Handoff & { orgId: string })
       const connection = await mayRenew(actor, request.connectionId, "credential");
       return connection.ok ? done({ kind: "replace_credential", connection: { id: connection.data.id, name: connection.data.name, type: connection.data.type } }) : connection;
     }
-    case "confirm": {
-      const entry = confirmationFor(request.action);
-      if (!entry) return refuse("not_found", "This can't be confirmed any more.");
-      const shown = await entry.describe(actor, request.input);
-      return shown.ok ? done({ kind: "confirm", ...shown.data }) : shown;
-    }
-  }
-}
-
-/**
- * Does what a handoff asked the person to confirm. It's ended first, so two
- * clicks do it once, and put back if it fails, so they can try again.
- */
-export async function confirmHandoff(actor: Actor, id: string, typed?: string): Promise<Outcome<{ action: string }>> {
-  const handoffs = getHandoffService();
-  const handoff = await handoffs.get(actor.userId, id);
-  if (handoff?.request.kind !== "confirm" || handoff.status !== "waiting") return refuse("not_found", ENDED);
-  const { action, input } = handoff.request;
-  const entry = confirmationFor(action);
-  if (!entry) return refuse("not_found", ENDED);
-  const shown = await entry.describe(actor, input);
-  if (!shown.ok) return shown;
-  if (shown.data.retype !== undefined && typed !== shown.data.retype) return refuse("validation", `Type ${shown.data.retype} to confirm.`);
-
-  if (!(await handoffs.end(actor.userId, id, "done"))) return refuse("not_found", ENDED);
-  try {
-    const result = await entry.run(actor, shown.data.retype === undefined ? input : { ...input, name: typed });
-    if (!result.ok) await handoffs.reopen(actor.userId, id);
-    return result.ok ? done({ action }) : result;
-  } catch (error) {
-    await handoffs.reopen(actor.userId, id);
-    throw error;
   }
 }
 

@@ -42,7 +42,7 @@ export function systemPrompt(app: ChatApp): string {
   const sources = app.connections.map((connection) => `${connection.name} (${connection.type}, id ${connection.id})`).join("; ");
   return `You are OpenDashboards' dashboard builder, in the Build chat beside the app the user has open.
 
-${sharedInstructions()}
+${sharedInstructions("with read_skill")}
 
 In this chat:
 - The user has the app "${app.name}" open: app id ${app.id}, in workspace ${app.orgId}. Build here unless they ask for another app.

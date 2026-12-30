@@ -5,9 +5,8 @@ import { ApproveAgent } from "@/components/agents/approve-agent";
 import { Brand } from "@/components/shell/brand";
 import { getAgentAuth } from "@/lib/agent-auth";
 import { readApproval } from "@/lib/agent-auth/approve";
-import { createAgentConnections } from "@/lib/agent-auth/connections";
 import { getDb } from "@/lib/db";
-import { getOrgService, requireKnownUser } from "@/lib/orgs";
+import { requireKnownUser } from "@/lib/orgs";
 
 export const metadata: Metadata = { title: "Connect an agent" };
 
@@ -43,17 +42,11 @@ async function Approval({ searchParams }: { searchParams: Search }) {
       </div>
     );
   }
-  const [workspaces, before] = await Promise.all([
-    getOrgService().list(user.id),
-    createAgentConnections({ db: getDb() }).find(user.id, approval.request.clientId),
-  ]);
   return (
     <ApproveAgent
       request={approval.request}
       query={approval.query}
       email={user.email}
-      workspaces={workspaces.map(({ id, name }) => ({ id, name }))}
-      before={before && { level: before.level, orgId: before.orgId }}
     />
   );
 }

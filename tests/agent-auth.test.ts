@@ -7,7 +7,7 @@ import { getAuthTables } from "better-auth/db";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createDatabase } from "@/lib/db";
-import { agentAuthOauthClient, agentAuthTables, agentAuthUser, agentConnections, apps, orgMembers, orgs, users } from "@/lib/db/schema";
+import { agentAuthOauthClient, agentAuthTables, agentAuthUser, agentAuthOauthConsent, apps, orgMembers, orgs, users } from "@/lib/db/schema";
 
 import { TEST_DATABASE_URL } from "./global-setup";
 import { seedTeam, seedWorkspaces } from "./orgs";
@@ -28,7 +28,6 @@ const { listSkills } = await import("@/lib/skills");
 const auth = getAgentAuth()!;
 const ORIGIN = new URL(mcpServerUrl()).origin;
 const CALLBACK = "http://localhost:7777/callback";
-let orgId: string;
 
 const post = (path: string, body: Record<string, string>) =>
   serveAgentAuth(auth, new Request(`${ORIGIN}${path}`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: "https://elsewhere.example" }, body: new URLSearchParams(body) }));
@@ -68,11 +67,9 @@ async function ask(userId: string, clientId: string, extra: Record<string, strin
   return new URL(response.headers.get("location")!, ORIGIN);
 }
 
-type Answer = { level: "read" | "build" | "manage"; orgId: string | null };
-
-async function connect(userId: string, clientId: string, answer: Answer) {
+async function connect(userId: string, clientId: string) {
   const page = await ask(userId, clientId);
-  const back = new URL((await answerApproval(auth, db, userId, page.search, answer))!.url);
+  const back = new URL((await answerApproval(auth, db, userId, page.search, true))!.url);
   const response = await post("/agent-auth/oauth2/token", { grant_type: "authorization_code", client_id: clientId, code: back.searchParams.get("code")!, redirect_uri: CALLBACK, code_verifier: verifier, resource: mcpServerUrl() });
   const tokens = await response.json();
   expect(response.status, JSON.stringify(tokens)).toBe(200);
@@ -92,10 +89,10 @@ const ping = (token: string | null) =>
 const resultOf = (result: unknown) => JSON.parse((result as { content: { text: string }[] }).content[0].text);
 
 beforeEach(async () => {
-  await db.execute(sql`TRUNCATE ${apps}, ${agentConnections}, ${agentAuthOauthClient}, ${agentAuthUser}, ${agentAuthTables.rateLimit}, ${orgMembers}, ${orgs}, ${users} CASCADE`);
+  await db.execute(sql`TRUNCATE ${apps}, ${agentAuthOauthClient}, ${agentAuthUser}, ${agentAuthTables.rateLimit}, ${orgMembers}, ${orgs}, ${users} CASCADE`);
   await seedWorkspaces(db, ["ed", "ann"]);
   await db.insert(users).values(["ed", "ann"].map((id) => ({ id, email: `${id}@example.com` }))).onConflictDoNothing();
-  orgId = await seedTeam(db, "acme", { ed: "editor", ann: "admin" });
+  await seedTeam(db, "acme", { ed: "editor", ann: "admin" });
 });
 
 afterAll(async () => {
@@ -140,7 +137,7 @@ describe("finding out how to sign in", () => {
 describe("approving", () => {
   it("asks every time, and shows who's asking and where they go back to", async () => {
     const clientId = await register();
-    await connect("ed", clientId, { level: "read", orgId: null });
+    await connect("ed", clientId);
     const page = await ask("ed", clientId, { prompt: "none" });
     expect(page.pathname).toBe("/oauth/approve");
     expect(await readApproval(auth, db, page.search)).toMatchObject({ request: { clientName: "Test agent", publisher: null, returnsTo: "localhost:7777", onThisDevice: true } });
@@ -150,8 +147,8 @@ describe("approving", () => {
     const page = await ask("ed", await register());
     page.searchParams.set("redirect_uri", "https://evil.example/");
     expect(await readApproval(auth, db, page.search)).toBeNull();
-    expect(await answerApproval(auth, db, "ed", page.search, { level: "manage", orgId: null })).toBeNull();
-    expect(await db.select().from(agentConnections)).toEqual([]);
+    expect(await answerApproval(auth, db, "ed", page.search, true)).toBeNull();
+    expect(await db.select().from(agentAuthOauthConsent)).toEqual([]);
   });
 
   it("doesn't send anyone to an address the agent didn't register", async () => {
@@ -162,10 +159,10 @@ describe("approving", () => {
 
   it("sends a no back to the agent, and lets nothing in", async () => {
     const page = await ask("ed", await register());
-    const { url } = (await answerApproval(auth, db, "ed", page.search, null))!;
+    const { url } = (await answerApproval(auth, db, "ed", page.search, false))!;
     expect(url).toContain(`${CALLBACK}?`);
     expect(new URL(url).searchParams.get("error")).toBe("access_denied");
-    expect(await db.select().from(agentConnections)).toEqual([]);
+    expect(await db.select().from(agentAuthOauthConsent)).toEqual([]);
   });
 
   it("shows a hostile name as one plain line", async () => {
@@ -176,9 +173,9 @@ describe("approving", () => {
 
 describe("an agent that was let in", () => {
   it("gets the same tools and skills as the Build chat", async () => {
-    const { access_token } = await connect("ed", await register(), { level: "manage", orgId: null });
+    const { access_token } = await connect("ed", await register());
     const mcp = await client(access_token);
-    expect(mcp.getInstructions()).toContain("read_skill");
+    expect(mcp.getInstructions()).toContain("skill://");
     const { tools } = await mcp.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual(agentTools().map((tool) => tool.name).sort());
     for (const tool of tools) {
@@ -191,11 +188,10 @@ describe("an agent that was let in", () => {
     const [skill] = listSkills();
     const read = await mcp.readResource({ uri: `skill://${skill.name}/SKILL.md` });
     expect((read.contents[0] as { text: string }).text).toBe(skill.file);
-    expect(resultOf(await mcp.callTool({ name: "read_skill", arguments: { skill: skill.name } }))).toMatchObject({ skill: skill.name });
   });
 
   it("speaks the 2026-07-28 protocol, skills included", async () => {
-    const { access_token } = await connect("ed", await register(), { level: "read", orgId: null });
+    const { access_token } = await connect("ed", await register());
     const send = async (method: string, params: Record<string, unknown> = {}) => {
       const name = (params.name ?? params.uri) as string | undefined;
       const response = await serveMcp(
@@ -215,7 +211,7 @@ describe("an agent that was let in", () => {
       expect(body.error, `${method}: ${JSON.stringify(body)}`).toBeUndefined();
       return body.result;
     };
-    expect(await send("server/discover")).toMatchObject({ supportedVersions: expect.arrayContaining(["2026-07-28"]), instructions: expect.stringContaining("read_skill") });
+    expect(await send("server/discover")).toMatchObject({ supportedVersions: expect.arrayContaining(["2026-07-28"]), instructions: expect.stringContaining("skill://") });
     expect((await send("tools/list")).tools).toHaveLength(agentTools().length);
     const { skills } = await send("skills/list");
     expect(JSON.stringify(skills)).toContain("skill://build-dashboards/SKILL.md");
@@ -224,33 +220,16 @@ describe("an agent that was let in", () => {
   });
 
   it("works as the person, with its errors readable", async () => {
-    const mcp = await client((await connect("ed", await register(), { level: "build", orgId: null })).access_token);
+    const mcp = await client((await connect("ed", await register())).access_token);
     expect(resultOf(await mcp.callTool({ name: "list_workspaces", arguments: {} })).workspaces).toHaveLength(2);
     const bad = await mcp.callTool({ name: "get_app", arguments: { app: "nope" } });
     expect(bad.isError).toBe(true);
     expect(resultOf(bad).error.code).toBe("bad_args");
   });
 
-  it("does no more than it was let, and only where", async () => {
-    const mcp = await client((await connect("ed", await register(), { level: "read", orgId })).access_token);
-    expect(resultOf(await mcp.callTool({ name: "list_workspaces", arguments: {} })).workspaces).toHaveLength(1);
-    const refused = await mcp.callTool({ name: "create_app", arguments: { workspace: orgId, name: "X", connections: [] } });
-    expect(resultOf(refused).error.code).toBe("not_allowed");
-    expect(await db.select().from(apps)).toEqual([]);
-  });
-
-  it("follows a changed answer at once", async () => {
-    const clientId = await register();
-    const { access_token } = await connect("ed", clientId, { level: "read", orgId: null });
-    await createAgentConnections({ db }).allow("ed", { clientId, clientName: "Test agent", level: "build", orgId });
-    const [app] = await db.insert(apps).values({ userId: "ed", orgId, name: "Old" }).returning({ id: apps.id });
-    const renamed = await (await client(access_token)).callTool({ name: "rename_app", arguments: { app: app.id, name: "New" } });
-    expect(renamed.isError, JSON.stringify(renamed.content)).toBeFalsy();
-  });
-
   it("renews its sign-in", async () => {
     const clientId = await register();
-    const { refresh_token } = await connect("ed", clientId, { level: "read", orgId: null });
+    const { refresh_token } = await connect("ed", clientId);
     const response = await post("/agent-auth/oauth2/token", { grant_type: "refresh_token", client_id: clientId, refresh_token });
     expect(response.status).toBe(200);
     expect((await ping((await response.json()).access_token)).status).toBe(200);
@@ -258,12 +237,14 @@ describe("an agent that was let in", () => {
 
   it("is out the moment it's disconnected, and stays out", async () => {
     const clientId = await register();
-    const { access_token, refresh_token } = await connect("ed", clientId, { level: "read", orgId: null });
+    const { access_token, refresh_token } = await connect("ed", clientId);
     expect((await ping(access_token)).status).toBe(200);
-    expect(await createAgentConnections({ db }).disconnect("ann", clientId)).toBe(false);
+    expect(await createAgentConnections({ db }).list("ed")).toEqual([{ clientId, clientName: "Test agent" }]);
+    await createAgentConnections({ db }).disconnect("ann", clientId);
     expect((await ping(access_token)).status).toBe(200);
 
-    expect(await createAgentConnections({ db }).disconnect("ed", clientId)).toBe(true);
+    await createAgentConnections({ db }).disconnect("ed", clientId);
+    expect(await createAgentConnections({ db }).list("ed")).toEqual([]);
     const refused = await ping(access_token);
     expect(refused.status).toBe(401);
     expect(refused.headers.get("www-authenticate")).toContain("resource_metadata=");
@@ -271,14 +252,14 @@ describe("an agent that was let in", () => {
 
     // Let in again later: a token from before doesn't come back to life.
     await new Promise((resolve) => setTimeout(resolve, 1100));
-    const again = await connect("ed", clientId, { level: "read", orgId: null });
+    const again = await connect("ed", clientId);
     expect((await ping(access_token)).status).toBe(401);
     expect((await ping(again.access_token)).status).toBe(200);
   });
 
   it("refuses a token that isn't ours", async () => {
     expect((await ping("nonsense")).status).toBe(401);
-    const { access_token } = await connect("ed", await register(), { level: "read", orgId: null });
+    const { access_token } = await connect("ed", await register());
     expect((await ping(`${access_token.slice(0, -6)}AAAAAA`)).status).toBe(401);
   });
 });

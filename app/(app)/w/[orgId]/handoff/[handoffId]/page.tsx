@@ -35,7 +35,7 @@ async function Handoff({ params }: { params: Params }) {
   const handoff = await getHandoffService().get(user.id, handoffId);
   if (!handoff || handoff.orgId !== orgId) notFound();
   if (handoff.status !== "waiting") return <HandoffMessage status={handoff.status} />;
-  const step = await stepOf({ userId: user.id, email: user.email }, { ...handoff, orgId });
+  const step = await stepOf({ userId: user.id, email: user.email }, handoff);
   if (!step.ok) return <HandoffMessage status="refused" reason={step.error.message} />;
   return <HandoffCard id={handoff.id} orgId={orgId} step={step.data} secretMode={getSecretMode()} />;
 }

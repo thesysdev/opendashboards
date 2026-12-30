@@ -17,7 +17,6 @@ Pick the narrowest that does the job:
 | Someone new who should work here | `invite_member`, as viewer, editor or admin |
 
 - `get_app_sharing` shows who can open an app now.
-- Letting in someone new, changing a role, removing people and deleting an app need the person's own confirmation: the tool answers with `needs_user`, and nothing happens until they confirm on that page.
 - A viewer never builds, whatever an app gives them.
 - A guest can't see data from a connection that requires each person's own sign-in.
 - There are no public links: everyone signs in.

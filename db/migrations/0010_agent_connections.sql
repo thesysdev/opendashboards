@@ -1,14 +1,3 @@
-CREATE TABLE "agent_connections" (
-	"user_id" text NOT NULL,
-	"client_id" text NOT NULL,
-	"client_name" text NOT NULL,
-	"level" text NOT NULL,
-	"org_id" uuid,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"last_used_at" timestamp with time zone,
-	CONSTRAINT "agent_connections_user_id_client_id_pk" PRIMARY KEY("user_id","client_id")
-);
---> statement-breakpoint
 CREATE TABLE "agent_auth_account" (
 	"id" text PRIMARY KEY NOT NULL,
 	"account_id" text NOT NULL,
@@ -200,7 +189,6 @@ CREATE TABLE "agent_auth_verification" (
 	"updated_at" timestamp with time zone NOT NULL
 );
 --> statement-breakpoint
-ALTER TABLE "agent_connections" ADD CONSTRAINT "agent_connections_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_auth_account" ADD CONSTRAINT "agent_auth_account_user_id_agent_auth_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."agent_auth_user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_auth_oauth_access_token" ADD CONSTRAINT "agent_auth_oauth_access_token_client_id_agent_auth_oauth_client_client_id_fk" FOREIGN KEY ("client_id") REFERENCES "public"."agent_auth_oauth_client"("client_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_auth_oauth_access_token" ADD CONSTRAINT "agent_auth_oauth_access_token_session_id_agent_auth_session_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."agent_auth_session"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint

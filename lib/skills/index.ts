@@ -6,8 +6,8 @@ import { join } from "node:path";
 /**
  * Skills: how to do a kind of task here well, each a SKILL.md an agent reads
  * when it needs it. The Build chat and agents connected over MCP get the same
- * ones: their names and descriptions up front, the rest with `read_skill` (or,
- * over MCP, as skill resources).
+ * ones: their names and descriptions up front, the rest with `read_skill` in
+ * the chat and as resources over MCP.
  */
 export type Skill = {
   name: string;

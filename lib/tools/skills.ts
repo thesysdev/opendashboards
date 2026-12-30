@@ -13,7 +13,7 @@ export const skillTools = [
     title: "Read a skill",
     description: "Reads one of OpenDashboards' skills: how to do a kind of task here well. Read the one that fits before you start.",
     input: z.object({ skill: z.string().max(60).describe(`One of: ${listSkills().map((skill) => skill.name).join(", ")}.`) }),
-    level: "read",
+    readOnly: true,
     run: async ({ skill: name }) => {
       const skill = readSkill(name);
       if (!skill) throw new ToolError("not_found", `There's no skill "${name}". There are: ${listSkills().map((each) => each.name).join(", ")}.`);

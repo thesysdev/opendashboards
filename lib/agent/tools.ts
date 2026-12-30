@@ -9,6 +9,7 @@ import { logError } from "@/lib/log";
 import type { Tool } from "@/lib/tools/define";
 import { ToolError } from "@/lib/tools/error";
 import { agentTools } from "@/lib/tools/registry";
+import { skillTools } from "@/lib/tools/skills";
 
 import type { DashboardFinished, DashboardStarted } from "./events";
 
@@ -27,11 +28,12 @@ export type TurnContext = {
 type RunnableTool = RunnableToolFunctionWithContext<TurnContext>;
 
 /**
- * Every agent tool, as the Build chat's loop runs them. A failure goes back to
+ * Every agent tool, as the Build chat's loop runs them, and `read_skill`: over
+ * MCP the skills are resources instead (lib/mcp-server). A failure goes back to
  * the model as `{ error }`, so it can read it and try again, rather than
  * ending the turn.
  */
-export const chatTools = (): RunnableTool[] => agentTools().map(asRunnable);
+export const chatTools = (): RunnableTool[] => [...skillTools, ...agentTools()].map(asRunnable);
 
 function asRunnable(tool: Tool): RunnableTool {
   return {

@@ -70,8 +70,7 @@ export const POST = route<Ctx>(async (request, user, { params }) => {
   const system: ChatCompletionMessageParam[] = [{ role: "system", content: systemPrompt({ ...app, viewing }) }];
 
   const encoder = new TextEncoder();
-  // In this app's workspace only: what's in a query's results can't send the agent anywhere else.
-  const turn: TurnContext = { actor: { userId: user.id, email: user.email, within: app.orgId }, signal: request.signal, dashboards: [] };
+  const turn: TurnContext = { actor: { userId: user.id, email: user.email }, signal: request.signal, dashboards: [] };
 
   const startedAt = Date.now();
   const trackTurn = (outcome: string, cause: string, turnMessages: ChatCompletionMessageParam[]) => {

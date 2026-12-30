@@ -1,4 +1,4 @@
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import type { Database } from "@/lib/db";
 import { handoffs } from "@/lib/db/schema";
@@ -6,8 +6,8 @@ import { isUuid } from "@/lib/orgs/access";
 
 import type { Handoff, HandoffRequest } from "./types";
 
-/** Long enough to come back to after a meeting, short enough that a forgotten "Delete" button goes away. */
-const LIVES_MS = 24 * 60 * 60_000;
+/** How long its link can be opened for. */
+const LIVES_MS = 5 * 60_000;
 
 /**
  * What agents asked people to do themselves. Each is for one person, in one
@@ -15,9 +15,6 @@ const LIVES_MS = 24 * 60 * 60_000;
  * through the same capabilities as everything else, checked again then.
  */
 export function createHandoffService({ db }: { db: Database }) {
-  const open = (userId: string, id: string) =>
-    and(eq(handoffs.id, id), eq(handoffs.userId, userId), eq(handoffs.status, "waiting"), gt(handoffs.expiresAt, new Date()));
-
   const service = {
     async create(userId: string, orgId: string, request: HandoffRequest): Promise<Handoff> {
       const [row] = await db
@@ -34,16 +31,15 @@ export function createHandoffService({ db }: { db: Database }) {
       return row ? asHandoff(row) : null;
     },
 
-    /** Ends one that's waiting. False if it already ended, expired or isn't theirs: of two clicks, one wins. */
+    /**
+     * Ends one that's waiting. False if it already ended or isn't theirs. One
+     * opened in time still counts when it's finished late: entering a
+     * connection's details can take longer than its link lasts.
+     */
     async end(userId: string, id: string, status: "done" | "cancelled", result: Record<string, unknown> | null = null): Promise<boolean> {
       if (!isUuid(id)) return false;
-      const ended = await db.update(handoffs).set({ status, result, finishedAt: new Date() }).where(open(userId, id)).returning({ id: handoffs.id });
+      const ended = await db.update(handoffs).set({ status, result, finishedAt: new Date() }).where(and(eq(handoffs.id, id), eq(handoffs.userId, userId), eq(handoffs.status, "waiting"))).returning({ id: handoffs.id });
       return ended.length > 0;
-    },
-
-    /** Puts one back after what it confirmed failed, so the person can try again. */
-    async reopen(userId: string, id: string): Promise<void> {
-      await db.update(handoffs).set({ status: "waiting", result: null, finishedAt: null }).where(and(eq(handoffs.id, id), eq(handoffs.userId, userId)));
     },
   };
   return service;

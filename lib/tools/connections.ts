@@ -5,7 +5,6 @@ import { z } from "zod";
 import * as connections from "@/lib/capabilities/connections";
 import { ANY_MCP_SERVER, CATALOG_CATEGORIES, type CatalogEntry } from "@/lib/sources/directory";
 
-import { confirmWithUser } from "./confirm";
 import { defineTool, ids, needsUser, unwrap } from "./define";
 import { ToolError } from "./error";
 
@@ -24,7 +23,7 @@ export const connectionTools = [
       "The data connections in a workspace: id, name, type and what each points at. Pass a connection's id to that source's own tools to look at its data. " +
       "A demo dataset is sample data OpenDashboards provides; its `about` says what's in it and where to look first.",
     input: z.object({ workspace: ids.workspace }),
-    level: "read",
+    readOnly: true,
     run: async ({ workspace }, { actor }) => ({
       connections: (await connections.listConnections(actor, workspace)).map(({ id, name, type, source, detail, status, demo, kind, signInStatus, apps }) => ({
         connection: id,
@@ -45,7 +44,7 @@ export const connectionTools = [
     title: "List sources to connect",
     description: "The kinds of data source that can be connected here (databases, analytics, ads, any MCP server), with the key connect_source takes. For what's already connected, use list_connections.",
     input: z.object({}),
-    level: "read",
+    readOnly: true,
     run: async () => ({ sources: [...catalog().values()].map(({ key, label, blurb, category }) => ({ source: key, name: label, about: blurb, category })) }),
   }),
   defineTool({
@@ -55,7 +54,6 @@ export const connectionTools = [
       "Sends the user to a page where they connect a new data source: they enter its key or sign in there. Returns a link for them, then get_handoff gives the new connection's id. " +
       "Never ask for a password, key or connection string yourself.",
     input: z.object({ workspace: ids.workspace, source: z.string().max(60).describe('The source\'s key, from list_sources, e.g. "postgres".') }),
-    level: "manage",
     run: async ({ workspace, source }, call) => {
       const entry = catalog().get(source);
       if (!entry) throw new ToolError("unknown_source", `There's no source "${source}". list_sources has the ones that can be connected.`);
@@ -68,7 +66,6 @@ export const connectionTools = [
     title: "Ask to sign in to a connection",
     description: "Sends the user to sign in to an existing connection, when it needs their own sign-in or the last one expired. Returns a link for them.",
     input: z.object({ connection: ids.connection }),
-    level: "build",
     run: async ({ connection: id }, call) => {
       const connection = unwrap(await connections.mayRenew(call.actor, id, "signIn"));
       return needsUser(call, connection.orgId, { kind: "sign_in", connectionId: id }, `Sign in to ${connection.name}.`);
@@ -79,7 +76,6 @@ export const connectionTools = [
     title: "Ask for a new key",
     description: "Sends the user to enter a new key or password for an existing connection, when the saved one stopped working. Returns a link for them. Never ask for the key yourself.",
     input: z.object({ connection: ids.connection }),
-    level: "manage",
     run: async ({ connection: id }, call) => {
       const connection = unwrap(await connections.mayRenew(call.actor, id, "credential"));
       return needsUser(call, connection.orgId, { kind: "replace_credential", connectionId: id }, `Enter a new key or password for ${connection.name}.`);
@@ -90,7 +86,6 @@ export const connectionTools = [
     title: "Test a connection",
     description: "Checks that a connection still works, and records its status.",
     input: z.object({ connection: ids.connection }),
-    level: "build",
     openWorld: true,
     run: async ({ connection }, { actor }) => ({ connection, ...unwrap(await connections.testConnection(actor, { id: connection })) }),
   }),
@@ -99,7 +94,6 @@ export const connectionTools = [
     title: "Rename a connection",
     description: "Renames a connection.",
     input: z.object({ connection: ids.connection, name: z.string().describe("The new name.") }),
-    level: "manage",
     run: async ({ connection, name }, { actor }) => {
       unwrap(await connections.renameConnection(actor, { id: connection, name }));
       return { connection, name };
@@ -110,7 +104,6 @@ export const connectionTools = [
     title: "Sign out of a connection",
     description: "Deletes the user's own sign-in to a connection. If the workspace shares that sign-in, everyone's dashboards on it stop loading, so only when they ask.",
     input: z.object({ connection: ids.connection }),
-    level: "manage",
     destructive: true,
     run: async ({ connection }, { actor }) => {
       unwrap(await connections.signOutOfConnection(actor, { id: connection }));
@@ -119,18 +112,21 @@ export const connectionTools = [
   }),
   defineTool({
     name: "delete_connection",
-    title: "Ask to delete a connection",
-    description: "Asks the user to confirm deleting a connection no app uses. Returns a link for them; nothing is deleted until they confirm there.",
+    title: "Delete a connection",
+    description: "Deletes a connection no app uses, with its saved credential. Use it only when the user asks to delete that connection.",
     input: z.object({ connection: ids.connection }),
-    level: "manage",
-    run: ({ connection }, call) => confirmWithUser(call, "delete_connection", { id: connection }),
+    destructive: true,
+    run: async ({ connection }, { actor }) => {
+      unwrap(await connections.deleteConnection(actor, { id: connection }));
+      return { deleted: connection };
+    },
   }),
   defineTool({
     name: "list_sample_data",
     title: "List sample datasets",
     description: "Sample datasets OpenDashboards provides, for trying it without connecting anything.",
     input: z.object({ workspace: ids.workspace }),
-    level: "read",
+    readOnly: true,
     run: async ({ workspace }, { actor }) => ({
       datasets: (await connections.listSampleData(actor, workspace)).map(({ key, name, summary, connectionId }) => ({ dataset: key, name, about: summary, ...(connectionId ? { connection: connectionId } : {}) })),
     }),
@@ -140,7 +136,6 @@ export const connectionTools = [
     title: "Add a sample dataset",
     description: "Adds a sample dataset to a workspace as a connection.",
     input: z.object({ workspace: ids.workspace, dataset: z.string().max(100).describe("The dataset's key, from list_sample_data.") }),
-    level: "build",
     run: async ({ workspace, dataset }, { actor }) => {
       const { id } = unwrap(await connections.addSampleData(actor, workspace, { dataset }), { orgId: workspace });
       return { connection: id };
@@ -151,7 +146,6 @@ export const connectionTools = [
     title: "Remove a sample dataset",
     description: "Removes a sample dataset from a workspace, unless an app uses it. It can be added again.",
     input: z.object({ workspace: ids.workspace, dataset: z.string().max(100).describe("The dataset's key, from list_sample_data.") }),
-    level: "manage",
     destructive: true,
     run: async ({ workspace, dataset }, { actor }) => {
       unwrap(await connections.removeSampleData(actor, workspace, { dataset }));

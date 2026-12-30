@@ -4,7 +4,6 @@ import { z } from "zod";
 
 import * as sharing from "@/lib/capabilities/sharing";
 
-import { confirmWithUser } from "./confirm";
 import { defineTool, ids, unwrap } from "./define";
 
 const member = z.string().min(1).max(200).describe("The teammate's id, from get_app_sharing.");
@@ -15,7 +14,7 @@ export const sharingTools = [
     title: "See who an app is shared with",
     description: "Who can open an app: everyone in its workspace or not, teammates by name (with their ids), and guests from outside by email.",
     input: z.object({ app: ids.app }),
-    level: "read",
+    readOnly: true,
     run: async ({ app }, { actor }) => {
       const { teamAccess, teammates, guests } = unwrap(await sharing.getSharing(actor, app));
       return {
@@ -31,7 +30,6 @@ export const sharingTools = [
     title: "Set who in the workspace can open an app",
     description: "Sets what everyone in the app's workspace gets: private (only its owner and people it's shared with by name), view, or edit.",
     input: z.object({ app: ids.app, access: z.enum(["private", "view", "edit"]) }),
-    level: "manage",
     run: async ({ app, access }, { actor }) => {
       unwrap(await sharing.setAppAccess(actor, { id: app, teamAccess: access }));
       return { app, workspace_access: access };
@@ -42,7 +40,6 @@ export const sharingTools = [
     title: "Share an app with a teammate",
     description: "Shares an app with one member of its workspace, or changes what they have.",
     input: z.object({ app: ids.app, member, access: z.enum(["view", "edit"]) }),
-    level: "manage",
     run: async ({ app, member, access }, { actor }) => {
       unwrap(await sharing.shareAppWithMember(actor, { id: app, memberId: member, access }));
       return { app, member, access };
@@ -53,7 +50,6 @@ export const sharingTools = [
     title: "Stop sharing an app with a teammate",
     description: "Takes back what one member was given by name. They may still open the app if the whole workspace can.",
     input: z.object({ app: ids.app, member }),
-    level: "manage",
     destructive: true,
     run: async ({ app, member }, { actor }) => {
       unwrap(await sharing.unshareAppWithMember(actor, { id: app, memberId: member }));
@@ -62,18 +58,19 @@ export const sharingTools = [
   }),
   defineTool({
     name: "invite_app_guest",
-    title: "Ask to invite a guest to an app",
-    description: "Asks the user to confirm letting someone outside the workspace view one app. Returns a link for them; the guest isn't let in until they confirm there.",
+    title: "Invite a guest to an app",
+    description: "Lets someone outside the workspace view one app, with its live data, by email.",
     input: z.object({ app: ids.app, email: z.email() }),
-    level: "manage",
-    run: ({ app, email }, call) => confirmWithUser(call, "invite_app_guest", { id: app, email }),
+    run: async ({ app, email }, { actor }) => {
+      unwrap(await sharing.addAppGuest(actor, { id: app, email }));
+      return { app, invited: email };
+    },
   }),
   defineTool({
     name: "remove_app_guest",
     title: "Remove a guest from an app",
     description: "Takes away a guest's access to an app.",
     input: z.object({ app: ids.app, email: z.email() }),
-    level: "manage",
     destructive: true,
     run: async ({ app, email }, { actor }) => {
       unwrap(await sharing.removeAppGuest(actor, { id: app, email }));

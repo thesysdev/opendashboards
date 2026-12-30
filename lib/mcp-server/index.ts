@@ -13,33 +13,27 @@ import { getDb } from "@/lib/db";
 import { addLogContext, logError, withLogContext } from "@/lib/log";
 import { listSkills } from "@/lib/skills";
 import { sharedInstructions } from "@/lib/skills/instructions";
-import { allows, type Level, type Tool } from "@/lib/tools/define";
+import type { Tool } from "@/lib/tools/define";
 import { ToolError } from "@/lib/tools/error";
 import { agentTools } from "@/lib/tools/registry";
 
 /*
  * The MCP server: the Build chat's tools and skills, for an agent of the
  * person's own. It adds nothing of its own: what a call may do is decided by
- * its capability, for the person the agent signed in as, and never more than
- * they let this agent do.
+ * its capability, for the person the agent signed in as.
  */
 
 /** Under the minute most clients give a call. A build that takes longer answers with its id. */
 const WAIT_MS = 45_000;
-
-const WHAT_IT_NEEDS: Record<Level, string> = { read: "look at", build: "build and change", manage: "manage" };
 
 /** The tool's own JSON Schema, as written. Its arguments are checked where every surface's are, with one kind of error. */
 const schemaOf = (tool: Tool): StandardSchemaWithJSON<unknown> => ({
   "~standard": { version: 1, vendor: "opendashboards", validate: (value) => ({ value }), jsonSchema: { input: () => tool.parameters, output: () => tool.parameters } },
 });
 
-async function call(tool: Tool, args: unknown, actor: Actor, level: Level, signal: AbortSignal) {
+async function call(tool: Tool, args: unknown, actor: Actor, signal: AbortSignal) {
   addLogContext({ tool: tool.name });
   try {
-    if (!allows(level, tool.level)) {
-      throw new ToolError("not_allowed", `The user didn't let this agent ${WHAT_IT_NEEDS[tool.level]} things in OpenDashboards. They can change that by connecting it again and choosing more.`);
-    }
     return { content: [{ type: "text" as const, text: JSON.stringify(await tool.run(args, { actor, signal, waitMs: WAIT_MS })) }] };
   } catch (error) {
     if (signal.aborted) throw error;
@@ -51,31 +45,26 @@ async function call(tool: Tool, args: unknown, actor: Actor, level: Level, signa
 
 let catalog: Promise<SkillCatalog> | undefined;
 
-/** The skills as MCP's skills extension serves them: the same files the `read_skill` tool reads. */
+/** The skills as MCP's skills extension serves them: the same files the Build chat reads. */
 const skillCatalog = () => (catalog ??= SkillCatalog.load(memorySkillFiles(Object.fromEntries(listSkills().map(({ name, file }) => [`${name}/SKILL.md`, file]))), { strict: true }));
 
 /** A server for one request, acting for one person. */
-export async function createServer(actor: Actor, level: Level): Promise<McpServer> {
+export async function createServer(actor: Actor): Promise<McpServer> {
   const server = new McpServer(
     { name: "opendashboards", title: "OpenDashboards", version: "1.0.0", websiteUrl: config().appOrigin },
-    { instructions: sharedInstructions(), extensions: [await skillCatalog()] },
+    { instructions: sharedInstructions("as the resource skill://<name>/SKILL.md"), extensions: [await skillCatalog()] },
   );
   for (const tool of agentTools()) {
     server.registerTool(
       tool.name,
       { title: tool.title, description: tool.description, inputSchema: schemaOf(tool), annotations: { title: tool.title, ...tool.annotations } },
-      (args: unknown, context: ServerContext) => call(tool, args, actor, level, context.mcpReq.signal),
+      (args: unknown, context: ServerContext) => call(tool, args, actor, context.mcpReq.signal),
     );
   }
   return server;
 }
 
-type Caller = { actor: Actor; level: Level };
-
-const handler = createMcpHandler(({ authInfo }) => {
-  const { actor, level } = authInfo?.extra as Caller;
-  return createServer(actor, level);
-}, { onerror: (error) => logError("mcp", error) });
+const handler = createMcpHandler(({ authInfo }) => createServer((authInfo?.extra as { actor: Actor }).actor), { onerror: (error) => logError("mcp", error) });
 
 /** Serves one MCP request: its token is checked first, then that the person still lets this agent in. */
 export async function serveMcp(auth: AgentAuth, request: Request): Promise<Response> {
@@ -87,9 +76,9 @@ export async function serveMcp(auth: AgentAuth, request: Request): Promise<Respo
       const { sub: userId, azp: clientId, iat } = claims as { sub?: string; azp?: string; iat?: number };
       const allowed = userId && clientId && iat ? await createAgentConnections({ db: getDb() }).authorize({ userId, clientId, issuedAt: iat }) : null;
       if (!allowed) return signInAgain(resource);
-      const caller: Caller = { actor: { userId: userId!, email: allowed.email, within: allowed.orgId ?? undefined }, level: allowed.level };
+      const actor: Actor = { userId: userId!, email: allowed.email };
       return withLogContext({ user: userId!, agent: clientId! }, () =>
-        handler.fetch(verified, { authInfo: { token: "", clientId: clientId!, scopes: [], extra: caller } }),
+        handler.fetch(verified, { authInfo: { token: "", clientId: clientId!, scopes: [], extra: { actor } } }),
       );
     },
     { resource },

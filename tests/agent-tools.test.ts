@@ -43,7 +43,7 @@ vi.mock("@/lib/dashboards", async (original) => ({
 
 const { chatTools } = await import("@/lib/agent/tools");
 const { agentTools } = await import("@/lib/tools/registry");
-const { confirmHandoff } = await import("@/lib/handoffs/run");
+const { finishConnectionHandoff } = await import("@/lib/handoffs/run");
 const { reportDashboardView } = await import("@/lib/capabilities/dashboards");
 
 const line = (id: string) => `\n]]>openui:content?artifact_id=${id}&type=dashboard&name=Orders&version=1\n`;
@@ -53,13 +53,13 @@ const CREATED = `Created the dashboard "Orders".${line("art_1")}`;
 let orgId: string;
 let appId: string;
 const connectionId = crypto.randomUUID();
-const actorOf = (userId: string, within?: string) => ({ userId, email: `${userId}@example.com`, within });
+const actorOf = (userId: string) => ({ userId, email: `${userId}@example.com` });
 
 /** Calls a tool as an agent of this user's would, for its result or its error's code. */
-async function call(userId: string, name: string, args: unknown = {}, { within, waitMs = null }: { within?: string; waitMs?: number | null } = {}): Promise<Record<string, unknown>> {
+async function call(userId: string, name: string, args: unknown = {}, { waitMs = null }: { waitMs?: number | null } = {}): Promise<Record<string, unknown>> {
   const tool = agentTools().find((candidate) => candidate.name === name)!;
   try {
-    return (await tool.run(args, { actor: actorOf(userId, within), signal: new AbortController().signal, waitMs })) as Record<string, unknown>;
+    return (await tool.run(args, { actor: actorOf(userId), signal: new AbortController().signal, waitMs })) as Record<string, unknown>;
   } catch (error) {
     return { refused: (error as { code?: string }).code ?? String(error) };
   }
@@ -93,8 +93,8 @@ afterAll(async () => {
 });
 
 describe("the tool list", () => {
-  it("is the same one in the Build chat", () => {
-    expect(chatTools().map((tool) => tool.function.name)).toEqual(agentTools().map((tool) => tool.name));
+  it("is the same one in the Build chat, which also reads skills with a tool", () => {
+    expect(chatTools().map((tool) => tool.function.name)).toEqual(["read_skill", ...agentTools().map((tool) => tool.name)]);
   });
 
   it("names each tool once, with a title and a description", () => {
@@ -128,18 +128,25 @@ describe("who may do what", () => {
     expect(await db.select().from(dashboards)).toEqual([]);
   });
 
-  it("keeps an agent let into one workspace out of the others", async () => {
-    const own = (await call("ed", "list_workspaces")).workspaces as { workspace: string }[];
-    expect(own).toHaveLength(2);
-    const other = own.find((each) => each.workspace !== orgId)!.workspace;
-    const within = { within: other };
-    expect((await call("ed", "list_workspaces", {}, within)).workspaces).toHaveLength(1);
-    expect(await call("ed", "get_workspace", { workspace: orgId }, within)).toEqual({ refused: "not_found" });
-    expect(await call("ed", "get_app", { app: appId }, within)).toEqual({ refused: "not_found" });
-    expect(await call("ed", "rename_app", { app: appId, name: "X" }, within)).toEqual({ refused: "not_found" });
-    expect(await call("ed", "postgres_tables", { connection: connectionId }, within)).toEqual({ refused: "not_found" });
-    expect(await call("ed", "connect_source", { workspace: orgId, source: "postgres" }, within)).toEqual({ refused: "not_found" });
-    expect(await call("ed", "create_workspace", { name: "New" }, within)).toEqual({ refused: "forbidden" });
+  it("deletes an app at once, for whoever may", async () => {
+    expect(await call("ann", "delete_app", { app: appId })).toEqual({ refused: "forbidden" });
+    expect(await call("ed", "delete_app", { app: appId })).toEqual({ deleted: appId });
+    expect(await db.select().from(apps)).toEqual([]);
+  });
+
+  it("changes members at once, for admins only", async () => {
+    const invite = { workspace: orgId, email: "new@example.com", role: "viewer" };
+    expect(await call("ed", "invite_member", invite)).toEqual({ refused: "forbidden" });
+    expect(await call("ann", "invite_member", invite)).toMatchObject({ email: "new@example.com", status: "invited" });
+    expect(await call("ann", "change_member_role", { workspace: orgId, member: "vi", role: "editor" })).toEqual({ member: "vi", role: "editor" });
+    expect(await call("ann", "remove_member", { workspace: orgId, member: "ed" })).toEqual({ removed: "ed" });
+    expect(await call("ed", "get_workspace", { workspace: orgId })).toEqual({ refused: "not_found" });
+  });
+
+  it("deletes a workspace only by its exact name", async () => {
+    expect((await call("ann", "delete_workspace", { workspace: orgId, name: "other" })).refused).toBeTruthy();
+    expect(await call("ann", "delete_workspace", { workspace: orgId, name: "acme" })).toEqual({ deleted: orgId });
+    expect(await db.select().from(orgs).where(eq(orgs.id, orgId))).toEqual([]);
   });
 });
 
@@ -154,38 +161,12 @@ describe("what only the person can do", () => {
     expect(await db.select().from(handoffs)).toHaveLength(1);
   });
 
-  it("deletes an app only once they've confirmed, once", async () => {
-    expect(await call("ann", "delete_app", { app: appId })).toEqual({ refused: "forbidden" });
-    const id = await waiting(await call("ed", "delete_app", { app: appId }));
-    expect(await db.select().from(apps)).toHaveLength(1);
-    expect((await confirmHandoff(actorOf("ann"), id)).ok).toBe(false);
-    expect(await db.select().from(apps)).toHaveLength(1);
-    expect((await confirmHandoff(actorOf("ed"), id)).ok).toBe(true);
-    expect(await db.select().from(apps)).toEqual([]);
-    expect((await confirmHandoff(actorOf("ed"), id)).ok).toBe(false);
-    expect(await call("ed", "get_handoff", { handoff: id })).toMatchObject({ status: "done" });
-  });
-
-  it("checks again when they confirm: someone demoted since can't", async () => {
-    const id = await waiting(await call("ann", "invite_member", { workspace: orgId, email: "new@example.com", role: "viewer" }));
-    await db.update(orgMembers).set({ role: "editor" }).where(sql`${orgMembers.userId} = 'ann' and ${orgMembers.orgId} = ${orgId}`);
-    expect(await confirmHandoff(actorOf("ann"), id)).toMatchObject({ ok: false, error: { code: "forbidden" } });
-  });
-
-  it("deletes a workspace only with its name typed", async () => {
-    const id = await waiting(await call("ann", "delete_workspace", { workspace: orgId }));
-    expect(await confirmHandoff(actorOf("ann"), id)).toMatchObject({ ok: false, error: { code: "validation" } });
-    expect(await confirmHandoff(actorOf("ann"), id, "acme")).toMatchObject({ ok: true });
-    expect(await db.select().from(orgs).where(eq(orgs.id, orgId))).toEqual([]);
-    // Kept, so the agent can still ask how it went.
-    expect(await call("ann", "get_handoff", { handoff: id })).toMatchObject({ status: "done" });
-  });
-
-  it("expires", async () => {
-    const id = await waiting(await call("ed", "delete_app", { app: appId }));
+  it("expires, but counts when it was opened in time and finished late", async () => {
+    const id = await waiting(await call("ed", "connect_source", { workspace: orgId, source: "postgres" }));
     await db.update(handoffs).set({ expiresAt: new Date(Date.now() - 1000) });
-    expect((await confirmHandoff(actorOf("ed"), id)).ok).toBe(false);
     expect(await call("ed", "get_handoff", { handoff: id })).toMatchObject({ status: "expired" });
+    expect((await finishConnectionHandoff(actorOf("ed"), id, connectionId)).ok).toBe(true);
+    expect(await call("ed", "get_handoff", { handoff: id })).toMatchObject({ status: "done", result: { connection: connectionId } });
   });
 });
 
@@ -245,7 +226,7 @@ describe("a build, followed by the Build chat", () => {
     const tool = chatTools().find((candidate) => candidate.function.name === "create_dashboard")!;
     const sent: [string, string, string][] = [];
     const turn = {
-      actor: actorOf("ed", orgId),
+      actor: actorOf("ed"),
       signal: new AbortController().signal,
       dashboards: [] as string[],
       onDashboardStarted: ({ toolCallId, response }: { toolCallId: string; response: string }) => sent.push(["started", toolCallId, response]),

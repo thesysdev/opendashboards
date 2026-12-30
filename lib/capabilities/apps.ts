@@ -4,20 +4,20 @@ import { DISCOVERY_PROMPT } from "@/lib/apps/discovery-prompt";
 import { config } from "@/config";
 import { track } from "@/lib/analytics";
 import { type AppDetail, type AppSummary, getAppService } from "@/lib/apps";
-import { type AppResult, fail, notFound } from "@/lib/apps/errors";
+import { type AppResult, fail } from "@/lib/apps/errors";
 import { getConnectionService } from "@/lib/connections";
 import { deleteAppDashboardsInCloud } from "@/lib/dashboards";
 
-import { type Actor, NO_WORKSPACE, reachesApp, reachesWorkspace } from "./actor";
+import type { Actor } from "./actor";
 
 /** The apps in a workspace the actor can open, most recently updated first. */
 export async function listApps(actor: Actor, orgId: string): Promise<AppSummary[]> {
-  return reachesWorkspace(actor, orgId) ? getAppService().list({ userId: actor.userId, orgId }) : [];
+  return getAppService().list({ userId: actor.userId, orgId });
 }
 
 /** An app with its dashboards and connections, or null when nothing lets the actor in. */
 export async function getApp(actor: Actor, appId: string): Promise<AppDetail | null> {
-  return (await reachesApp(actor, appId)) ? getAppService().get(actor.userId, appId) : null;
+  return getAppService().get(actor.userId, appId);
 }
 
 /**
@@ -25,7 +25,6 @@ export async function getApp(actor: Actor, appId: string): Promise<AppDetail | n
  * first; without one (an agent, which builds in it itself), it starts empty.
  */
 export async function createApp(actor: Actor, orgId: string, fields: unknown): Promise<AppResult<{ id: string }>> {
-  if (!reachesWorkspace(actor, orgId)) return fail({ code: "not_found", message: NO_WORKSPACE });
   const scope = { userId: actor.userId, orgId };
   const result = await getAppService().create(scope, fields);
   if (!result.ok) return result;
@@ -48,17 +47,16 @@ function promptKind(prompt: string | undefined): "agent" | "discovery" | "sugges
 }
 
 export async function renameApp(actor: Actor, input: { id: string; name: string }): Promise<AppResult> {
-  return (await reachesApp(actor, input.id)) ? getAppService().rename(actor.userId, input) : notFound();
+  return getAppService().rename(actor.userId, input);
 }
 
 /** Adds a connection the actor can query to an app. */
 export async function addAppConnection(actor: Actor, input: { appId: string; connectionId: string }): Promise<AppResult> {
-  return (await reachesApp(actor, input.appId)) ? getAppService().addConnection(actor.userId, input) : notFound();
+  return getAppService().addConnection(actor.userId, input);
 }
 
 /** Deletes an app with its dashboards: in OpenUI Cloud first, so none are left behind. */
 export async function deleteApp(actor: Actor, input: { id: string }): Promise<AppResult> {
-  if (!(await reachesApp(actor, input.id))) return notFound();
   if (!(await deleteAppDashboardsInCloud(actor.userId, input.id))) {
     return fail({ code: "internal", message: "OpenUI Cloud couldn't delete the app's dashboards. Try again." });
   }

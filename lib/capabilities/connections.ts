@@ -12,30 +12,24 @@ import { decide, refusal } from "@/lib/orgs/policy";
 import { getGate } from "@/lib/plans";
 import type { SourceOption } from "@/lib/sources/catalog";
 
-import { type Actor, buildingPaused, done, type Outcome, reachesWorkspace, refuse, workspaceOf } from "./actor";
+import { type Actor, buildingPaused, done, type Outcome, refuse, workspaceOf } from "./actor";
 
 const as = <T>(actor: Actor, call: () => Promise<T>) => withLogContext({ user: actor.userId }, call);
 
 export async function listConnections(actor: Actor, orgId: string): Promise<ConnectionSummary[]> {
-  return reachesWorkspace(actor, orgId) ? getConnectionService().list({ userId: actor.userId, orgId }) : [];
+  return getConnectionService().list({ userId: actor.userId, orgId });
 }
 
 /** The sources this deployment can connect. */
 export const listSources = (): SourceOption[] => getConnectionService().sourceOptions();
 
 export async function listSampleData(actor: Actor, orgId: string): Promise<DemoDatasetSummary[]> {
-  return reachesWorkspace(actor, orgId) ? getConnectionService().listDemoDatasets({ userId: actor.userId, orgId }) : [];
-}
-
-/** The workspace an existing connection is in, if the actor can see it and reach that workspace. */
-async function reached(actor: Actor, connectionId: string) {
-  const found = await getConnectionService().describe(actor.userId, connectionId);
-  return found && reachesWorkspace(actor, found.orgId) ? found : null;
+  return getConnectionService().listDemoDatasets({ userId: actor.userId, orgId });
 }
 
 /** A connection by id, as the workspace's list shows it, or null. */
 export async function getConnection(actor: Actor, connectionId: string): Promise<(ConnectionSummary & { orgId: string }) | null> {
-  const found = await reached(actor, connectionId);
+  const found = await getConnectionService().describe(actor.userId, connectionId);
   if (!found) return null;
   const connection = (await listConnections(actor, found.orgId)).find((candidate) => candidate.id === connectionId);
   return connection ? { ...connection, orgId: found.orgId } : null;
@@ -47,7 +41,7 @@ export async function getConnection(actor: Actor, connectionId: string): Promise
  * while the workspace is over its plan.
  */
 export async function mayExplore(actor: Actor, connectionId: string): Promise<Outcome<{ orgId: string }>> {
-  const found = await reached(actor, connectionId);
+  const found = await getConnectionService().describe(actor.userId, connectionId);
   if (!found) return notFound();
   const exploring = decide("connection", "explore", found.facts);
   if (!exploring.allowed) return refusal(exploring);
@@ -77,7 +71,6 @@ export async function mayRenew(actor: Actor, connectionId: string, how: "signIn"
 
 /** Adds a connection with a key or password, tested before it's saved. Only ever from our own form: a credential never goes through an agent. */
 export async function createConnection(actor: Actor, orgId: string, fields: unknown): Promise<Result<{ id: string; warnings: ConnectionWarning[] }>> {
-  if (!reachesWorkspace(actor, orgId)) return notFound();
   const result = await as(actor, () => getConnectionService().create({ userId: actor.userId, orgId }, fields));
   const type = (fields as { type?: unknown } | null)?.type;
   trackConnection(actor, orgId, typeof type === "string" ? type : "unknown", false, result);
@@ -86,36 +79,31 @@ export async function createConnection(actor: Actor, orgId: string, fields: unkn
 
 /** Starts signing in to a new connection. The browser goes to the page it returns. */
 export const startConnectionSignIn = (actor: Actor, orgId: string, fields: unknown) =>
-  reachesWorkspace(actor, orgId) ? as(actor, () => startNewSignIn({ userId: actor.userId, orgId }, fields)) : Promise.resolve(notFound());
+  as(actor, () => startNewSignIn({ userId: actor.userId, orgId }, fields));
 
 /** Starts signing in to a connection that exists: as themselves, or for a shared one, as the one everyone runs as. */
 export const startSignIn = (actor: Actor, orgId: string, fields: unknown) =>
-  reachesWorkspace(actor, orgId) ? as(actor, () => startSignInTo({ userId: actor.userId, orgId }, fields)) : Promise.resolve(notFound());
+  as(actor, () => startSignInTo({ userId: actor.userId, orgId }, fields));
 
 export async function testConnection(actor: Actor, input: { id: string }): Promise<Result<{ status: ConnectionStatus }>> {
-  if (!(await reached(actor, input.id))) return notFound();
   return as(actor, () => getConnectionService().retest(actor.userId, input));
 }
 
 /** A new API key or password for a saved connection. Like adding one, only ever from our own form. */
 export async function replaceCredential(actor: Actor, input: { id: string; credential: string }): Promise<Result<{ warnings: ConnectionWarning[] }>> {
-  if (!(await reached(actor, input.id))) return notFound();
   return as(actor, () => getConnectionService().replaceCredential(actor.userId, input));
 }
 
 export async function renameConnection(actor: Actor, input: { id: string; name: string }): Promise<Result> {
-  if (!(await reached(actor, input.id))) return notFound();
   return as(actor, () => getConnectionService().rename(actor.userId, input));
 }
 
 export async function deleteConnection(actor: Actor, input: { id: string }): Promise<Result> {
-  if (!(await reached(actor, input.id))) return notFound();
   return as(actor, () => getConnectionService().remove(actor.userId, input));
 }
 
 /** Deletes the actor's own sign-in to a connection. Anyone signed in may, a viewer included. */
 export async function signOutOfConnection(actor: Actor, input: { id: string }): Promise<Result> {
-  if (!(await reached(actor, input.id))) return notFound();
   const result = await as(actor, () => getConnectionService().signOut(actor.userId, input));
   if (result.ok) track(actor.userId, "connection_signed_out", {});
   return result;
@@ -123,7 +111,6 @@ export async function signOutOfConnection(actor: Actor, input: { id: string }): 
 
 /** Adds a sample dataset to a workspace: a connection of its own that points at it. */
 export async function addSampleData(actor: Actor, orgId: string, fields: unknown): Promise<Result<{ id: string }>> {
-  if (!reachesWorkspace(actor, orgId)) return notFound();
   const result = await as(actor, () => getConnectionService().installDemo({ userId: actor.userId, orgId }, fields));
   trackConnection(actor, orgId, "postgres", true, result);
   return result;
@@ -131,7 +118,6 @@ export async function addSampleData(actor: Actor, orgId: string, fields: unknown
 
 /** Removes a sample dataset, unless an app uses it. */
 export async function removeSampleData(actor: Actor, orgId: string, fields: unknown): Promise<Result> {
-  if (!reachesWorkspace(actor, orgId)) return notFound();
   return as(actor, () => getConnectionService().uninstallDemo({ userId: actor.userId, orgId }, fields));
 }
 

@@ -18,11 +18,6 @@ import { parseArgs, ToolError } from "./error";
  * what happens are the capability's.
  */
 
-/** What an agent must have been allowed to do, from least to most. Each includes the ones before it. */
-export const LEVELS = ["read", "build", "manage"] as const;
-export type Level = (typeof LEVELS)[number];
-export const allows = (granted: Level, needed: Level) => LEVELS.indexOf(granted) >= LEVELS.indexOf(needed);
-
 export type BuildEvents = {
   /** OpenUI Cloud's responses for the page's renderer. An agent never needs them. */
   onStarted?: (response: string) => void;
@@ -46,7 +41,6 @@ export type Tool = {
   description: string;
   /** JSON Schema of the arguments. */
   parameters: Record<string, unknown>;
-  level: Level;
   annotations: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
   run(args: unknown, call: Call): Promise<unknown>;
 };
@@ -56,9 +50,9 @@ export function defineTool<S extends z.ZodObject>(spec: {
   title: string;
   description: string;
   input: S;
-  /** "read" is also what makes a tool read-only. */
-  level: Level;
-  /** Deletes or takes something away, itself. One that only asks the person to isn't. */
+  /** Only looks: it changes nothing. */
+  readOnly?: boolean;
+  /** Deletes or takes something away. */
   destructive?: boolean;
   /** Reaches a service outside OpenDashboards. */
   openWorld?: boolean;
@@ -69,11 +63,10 @@ export function defineTool<S extends z.ZodObject>(spec: {
     title: spec.title,
     description: spec.description,
     parameters: z.toJSONSchema(spec.input, { io: "input" }),
-    level: spec.level,
     annotations: {
-      readOnlyHint: spec.level === "read",
+      readOnlyHint: spec.readOnly ?? false,
       destructiveHint: spec.destructive ?? false,
-      idempotentHint: spec.level === "read",
+      idempotentHint: spec.readOnly ?? false,
       openWorldHint: spec.openWorld ?? false,
     },
     run: async (args, call) => spec.run(parseArgs(spec.input, args) as z.infer<S>, call),
@@ -100,7 +93,7 @@ export type NeedsUser = { needs_user: { handoff: string; url: string; reason: st
 
 export async function needsUser(call: Call, orgId: string, request: HandoffRequest, reason: string): Promise<NeedsUser> {
   const handoff = await getHandoffService().create(call.actor.userId, orgId, request);
-  return { needs_user: { handoff: handoff.id, url: handoffUrl({ ...handoff, orgId }), reason, expires_at: handoff.expiresAt.toISOString() } };
+  return { needs_user: { handoff: handoff.id, url: handoffUrl(handoff), reason, expires_at: handoff.expiresAt.toISOString() } };
 }
 
 /** Ids as every tool names them. */

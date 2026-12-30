@@ -98,10 +98,9 @@ stored unencrypted. Production refuses both.
 ### Connect an agent
 
 OpenDashboards is also an MCP server, at `/mcp`. Add that address to Claude, Cursor or any agent
-that takes remote MCP servers, sign in, and choose what it may do: look, build, or everything
-you can. It gets the same tools and skills as the built-in Build chat. What only you can do
-(connect a source, sign in, confirm a deletion) it hands back to you as a link. Disconnect it
-any time in **Workspace settings → Your agents**.
+that takes remote MCP servers, and sign in. It can do everything you can, with the same tools and
+skills as the built-in Build chat. What it can't do itself (connect a source, sign in, enter a new
+key) it hands back to you as a link. Disconnect it any time in **Workspace settings → Your agents**.
 
 ```bash
 claude mcp add --transport http opendashboards http://localhost:3000/mcp

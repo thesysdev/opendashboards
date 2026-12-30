@@ -5,7 +5,8 @@ import { bigint, boolean, index, integer, jsonb, pgTable, text, timestamp } from
  * Their columns are the library's: after upgrading it, compare them with
  * `getAuthTables` (tests/agent-auth-schema.test.ts does). People don't sign in
  * here: a "user" is only our own user's id, and a "session" lives for as long
- * as one approval. What an agent may do is in `agent_connections`.
+ * as one approval. The agents someone let in are the rows of
+ * `agent_auth_oauth_consent`.
  */
 
 export const agentAuthUser = pgTable(

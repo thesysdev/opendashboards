@@ -12,8 +12,6 @@
     "lint": "eslint",
     "pretest": "pnpm dashboard:spec",
     "test": "vitest run",
-    "preeval": "pnpm dashboard:spec",
-    "eval": "vitest run -c evals/vitest.config.mts",
     "db:up": "docker compose up -d --wait",
     "db:reset": "node scripts/db-reset.mjs",
     "db:generate": "drizzle-kit generate",

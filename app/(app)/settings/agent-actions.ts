@@ -7,20 +7,19 @@ import { getAgentAuth } from "@/lib/agent-auth";
 import { answerApproval } from "@/lib/agent-auth/approve";
 import { createAgentConnections } from "@/lib/agent-auth/connections";
 import { track } from "@/lib/analytics";
-import { done, NO_WORKSPACE, type Outcome, refuse } from "@/lib/capabilities/actor";
+import { done, type Outcome, refuse } from "@/lib/capabilities/actor";
 import { getDb } from "@/lib/db";
-import { getOrgService, requireKnownUser } from "@/lib/orgs";
-import { LEVELS } from "@/lib/tools/define";
+import { requireKnownUser } from "@/lib/orgs";
 
 /*
  * Letting agents in and out. Only for people, in the app: no agent can do
- * either, so one can't give itself, or another, more than it was given.
+ * either, so one can't let in another.
  */
 
 const TOO_OLD = "This request can't be used any more. Go back to your agent and connect again.";
 
 const answerSchema = z
-  .object({ query: z.string().max(10_000), answer: z.object({ level: z.enum(LEVELS), orgId: z.uuid().nullable() }).strict().nullable() })
+  .object({ query: z.string().max(10_000), allow: z.boolean() })
   .strict();
 
 /** Allows or denies the agent asking, and returns where to send the browser. */
@@ -29,11 +28,10 @@ export async function answerAgentAction(input: unknown): Promise<Outcome<{ url: 
   const parsed = answerSchema.safeParse(input);
   const auth = getAgentAuth();
   if (!parsed.success || !auth) return refuse("validation", TOO_OLD);
-  const { query, answer } = parsed.data;
-  if (answer?.orgId && !(await getOrgService().list(user.id)).some((org) => org.id === answer.orgId)) return refuse("not_found", NO_WORKSPACE);
-  const answered = await answerApproval(auth, getDb(), user.id, query, answer);
+  const { query, allow } = parsed.data;
+  const answered = await answerApproval(auth, getDb(), user.id, query, allow);
   if (!answered) return refuse("validation", TOO_OLD);
-  if (answer) track(user.id, "agent_connected", { level: answer.level, one_workspace: answer.orgId !== null }, answer.orgId);
+  if (allow) track(user.id, "agent_connected", {}, null);
   return done({ url: answered.url });
 }
 
