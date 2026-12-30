@@ -37,11 +37,11 @@ describe("onboarding's picks", () => {
 
 describe("where a sign-in may come back to", () => {
   const id = "3b241101-e2bb-4255-8caf-4136c566a962";
-  it("is a workspace's home, an app or one of its dashboards", () => {
-    for (const path of [`/w/${id}/apps`, `/w/${id}/apps/${id}`, `/w/${id}/apps/${id}/${id}`]) expect(RETURN_PATH.test(path)).toBe(true);
+  it("is a workspace's home (with the pick it was for), an app or one of its dashboards", () => {
+    for (const path of [`/w/${id}/apps`, `/w/${id}/apps?use=seo`, `/w/${id}/apps/${id}`, `/w/${id}/apps/${id}/${id}`]) expect(RETURN_PATH.test(path)).toBe(true);
   });
   it("is nothing else", () => {
-    for (const path of [`/w/${id}/apps/`, `/w/${id}/connections`, `/w/${id}/apps?x=1`, "/apps", `https://evil.example.com/w/${id}/apps`]) {
+    for (const path of [`/w/${id}/apps/`, `/w/${id}/connections`, `/w/${id}/apps?x=1`, `/w/${id}/apps?use=seo&x=1`, `/w/${id}/apps?use=//evil`, `/w/${id}/apps/${id}?use=seo`, "/apps", `https://evil.example.com/w/${id}/apps`]) {
       expect(RETURN_PATH.test(path)).toBe(false);
     }
   });

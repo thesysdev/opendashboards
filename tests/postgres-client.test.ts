@@ -49,6 +49,28 @@ describe("parseConnectionString", () => {
     }
   });
 
+  it("reads a password put in as it is, or percent-encoded", () => {
+    const parse = (password: string) => parseConnectionString(`postgresql://postgres.ref:${password}@aws-0-us-east-1.pooler.supabase.com:5432/postgres`);
+    for (const password of ["p@ss", "a#b", "a/b", "a?b", "50%off", "a:b", "12#x", "12/x@y", "a b", "%"]) {
+      const expected = { host: "aws-0-us-east-1.pooler.supabase.com", port: 5432, database: "postgres", user: "postgres.ref", password };
+      expect(parse(password)).toEqual(expected);
+      expect(parse(encodeURIComponent(password))).toEqual(expected);
+    }
+  });
+
+  it("doesn't take a second string pasted after the first for a password", () => {
+    const one = "postgresql://postgres.ref:12#a@aws-0-us-east-1.pooler.supabase.com:5432/postgres";
+    expect(parseConnectionString(one + one)).toBeNull();
+  });
+
+  it("leaves out a password the string doesn't have", () => {
+    expect(parseConnectionString("postgresql://postgres.ref@aws-0-us-east-1.pooler.supabase.com/postgres")).toEqual({
+      host: "aws-0-us-east-1.pooler.supabase.com",
+      database: "postgres",
+      user: "postgres.ref",
+    });
+  });
+
   it("leaves out a placeholder password instead of sending it", () => {
     for (const placeholder of ["[YOUR-PASSWORD]", "[YOUR-DATABASE-PASSWORD]", "<password>", "****"]) {
       const parsed = parseConnectionString(`postgresql://postgres.abcdefghijklmnopqrst:${placeholder}@aws-1-ap-south-1.pooler.supabase.com:5432/postgres`);
@@ -118,6 +140,9 @@ describe("toPostgresError", () => {
     // PgBouncer's wording: the setting's name must not be read as a timeout.
     [Object.assign(new Error("unsupported startup parameter: statement_timeout"), { code: "08P01" }), "unexpected"],
     [new Error("Connection terminated due to connection timeout"), "timeout"],
+    // A slow query is told apart: advice about the host or a firewall wouldn't help it.
+    [Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014" }), "query_timeout"],
+    [new Error("Query read timeout"), "query_timeout"],
     [new BlockedAddressError("db.internal", "10.0.0.5"), "host_blocked"],
     [new Ipv6OnlyHostError("db.supabase.co"), "host_ipv6_only"],
     [new Error("something odd"), "unexpected"],

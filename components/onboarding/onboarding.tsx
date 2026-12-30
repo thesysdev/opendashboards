@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { trackClient } from "@/lib/analytics-client";
 import { workspacePath } from "@/lib/apps/paths";
+import { MAX_APP_SOURCES } from "@/lib/apps/schemas";
 import { useWorkspaceId } from "@/lib/apps/use-workspace";
 import type { ConnectionType, SourceOption } from "@/lib/sources/catalog";
 import { ANY_MCP_SERVER, CATALOG_CATEGORIES, isLegacyConnector, searchCatalog, type CatalogEntry } from "@/lib/sources/directory";
@@ -31,6 +32,8 @@ export type OnboardingConnection = {
   tile: string;
   /** Set when it's an installed demo dataset. */
   demo: string | null;
+  /** Whether this person can query it now: false for a sign-in that's still to be made, or expired. */
+  ready: boolean;
 };
 
 export type OnboardingSource = SourceOption;
@@ -42,6 +45,11 @@ export type OnboardingDemo = {
   prompts: string[];
   connectionId: string | null;
 };
+
+/** What's under way: the whole screen waits for it, so nothing else is started that it would then interrupt. */
+type Busy = { kind: "sample" } | { kind: "signIn"; service: McpServiceKey };
+
+const UNREACHABLE = "Couldn't reach OpenDashboards. Check your connection and try again.";
 
 /** What a connect dialog opens for: a source, or a known MCP server, with fields filled in. */
 type Opening = { source: Pick<SourceOption, "type" | "flavor">; service?: McpServiceKey; initialValues?: Record<string, string> };
@@ -88,13 +96,15 @@ export function Onboarding({
       any: params.has("use") || params.has("signed_in") || params.has("sign_in_error"),
     };
   });
-  // Back from an SEO or ads sign-in: on that pick's step, to add more or go on.
-  const [pick, setPick] = useState<PickKey | null>(arrival.pick === "seo" || arrival.pick === "ads" ? arrival.pick : arrival.landing);
+  // Back from a sign-in, however it ended: on the step it was started from.
+  const [pick, setPick] = useState<PickKey | null>(arrival.pick ?? arrival.landing);
   const [opening, setOpening] = useState<Opening | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [error, setError] = useState<string | null>(arrival.error);
   const [building, startBuilding] = useTransition();
-  const returnTo = workspacePath(orgId, "apps");
+  const [busy, setBusy] = useState<Busy | null>(null);
+  const locked = building || busy !== null;
+  const returnTo = `${workspacePath(orgId, "apps")}${pick ? `?use=${pick}` : ""}`;
 
   /** Opens the new app with its chat building from the first message. On success the page moves on; it only returns on failure. */
   function build(ids: string[], from: PickKey | "search" | "sample" | "existing") {
@@ -112,12 +122,53 @@ export function Onboarding({
   useEffect(() => {
     if (handled.current || !arrival.any) return;
     handled.current = true;
-    if (arrival.landing) trackClient("onboarding_pick_selected", { pick: arrival.landing, from: "landing" }, orgId);
+    if (arrival.landing && !arrival.connection && !arrival.error) trackClient("onboarding_pick_selected", { pick: arrival.landing, from: "landing" }, orgId);
     router.replace(pathname);
     if (arrival.connection && arrival.pick !== "seo" && arrival.pick !== "ads") build([arrival.connection.id], arrival.pick ?? "search");
     // What the URL said on arrival doesn't change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Back from another site's sign-in page, the browser may show this page as it was left: waiting for a sign-in that's over.
+  useEffect(() => {
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) setBusy(null);
+    };
+    window.addEventListener("pageshow", restored);
+    return () => window.removeEventListener("pageshow", restored);
+  }, []);
+
+  /** Installs the sample data, then builds on it. */
+  async function sample(demo: OnboardingDemo) {
+    setError(null);
+    if (demo.connectionId) return build([demo.connectionId], "sample");
+    setBusy({ kind: "sample" });
+    try {
+      const result = await installDemoAction({ orgId, dataset: demo.key });
+      if (result.ok) build([result.data.id], "sample");
+      else setError(result.error.message);
+    } catch {
+      setError(UNREACHABLE);
+    }
+    setBusy(null);
+  }
+
+  /** A known MCP server in one click: its own sign-in page, shared with the workspace under its own name, and back here. */
+  async function signInToMcp(service: McpServiceKey, label: string) {
+    setError(null);
+    setBusy({ kind: "signIn", service });
+    trackClient("onboarding_mcp_one_click", { service }, orgId);
+    try {
+      const name = freeName(label, connections);
+      const result = await addConnectionWithSignInAction({ orgId, type: "mcp", name, sharing: "org", service, returnTo });
+      // Stays busy while the browser leaves for the sign-in page.
+      if (result.ok) return window.location.assign(result.data.authorizationUrl);
+      setError(result.error.message);
+    } catch {
+      setError(UNREACHABLE);
+    }
+    setBusy(null);
+  }
 
   function choose(next: PickKey) {
     trackClient("onboarding_pick_selected", { pick: next, from: "screen" }, orgId);
@@ -142,15 +193,17 @@ export function Onboarding({
 
   return (
     <div className="relative mx-auto w-full max-w-2xl px-6 pt-16 pb-16 sm:pt-24">
-      <Steps current={current ? 1 : 0} onBack={() => setPick(null)} disabled={building} />
+      <Steps current={current ? 1 : 0} onBack={() => { setError(null); setPick(null); }} disabled={locked} />
 
       {current ? (
         <ConnectStep
           pick={current}
           offered={offered}
           connections={connections}
-          building={building}
+          locked={locked}
+          signingIn={busy?.kind === "signIn" ? busy.service : null}
           onOpen={open}
+          onSignIn={signInToMcp}
           onBuild={(ids) => build(ids, current.key)}
         />
       ) : (
@@ -158,16 +211,24 @@ export function Onboarding({
           picks={picks}
           offered={offered}
           connections={connections}
-          demos={demos}
-          building={building}
+          demo={demos[0]}
+          locked={locked}
+          installing={busy?.kind === "sample"}
           onPick={choose}
           onOpen={(entry) => {
             trackClient("onboarding_pick_selected", { pick: "search", source: entry.key }, orgId);
             open(entry.open.kind === "mcp" ? { source: { type: "mcp", flavor: null }, service: entry.open.service } : { source: entry.open.source });
           }}
-          onBuild={build}
-          onError={setError}
+          onBuild={(ids) => build(ids, "existing")}
+          onSample={sample}
         />
+      )}
+
+      {building && (
+        <p role="status" className="mt-6 flex items-center justify-center gap-2 text-sm text-muted-foreground">
+          <Loader2Icon className="size-4 animate-spin" aria-hidden />
+          Opening your app…
+        </p>
       )}
 
       {error && (
@@ -178,7 +239,7 @@ export function Onboarding({
 
       {opening && (
         <ConnectDialog
-          key={`${opening.source.type}:${opening.source.flavor ?? ""}:${opening.service ?? ""}:${opening.initialValues?.url ?? ""}`}
+          key={`${opening.source.type}:${opening.source.flavor ?? ""}:${opening.service ?? ""}:${opening.initialValues?.url ?? ""}:${opening.initialValues?.name ?? ""}`}
           source={opening.source}
           service={opening.service}
           initialValues={opening.initialValues}
@@ -264,60 +325,101 @@ function coveredBy(entry: CatalogEntry, picks: DataPick[]): PickKey | null {
   return picks.find((pick) => pick.sources.includes(entry.key))?.key ?? null;
 }
 
+/** `name`, or if a connection has it, the first of "name 2", "name 3"… that's free. */
+function freeName(name: string, connections: OnboardingConnection[]): string {
+  const used = new Set(connections.map((connection) => connection.name.trim().toLowerCase()));
+  if (!used.has(name.toLowerCase())) return name;
+  for (let n = 2; ; n++) if (!used.has(`${name} ${n}`.toLowerCase())) return `${name} ${n}`;
+}
+
+/**
+ * Which of `available` to build on: all of them at first, up to what an app
+ * takes. Kept as what was unticked, so one just added starts out ticked.
+ */
+function useChoice(available: OnboardingConnection[]) {
+  const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
+  const ticked = available.filter((connection) => !unticked.has(connection.id));
+  const chosen = ticked.slice(0, MAX_APP_SOURCES).map((connection) => connection.id);
+  function toggle(id: string) {
+    // From what's shown as ticked: past the limit, the rest count as unticked.
+    const next = new Set(available.map((connection) => connection.id).filter((other) => !chosen.includes(other)));
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setUnticked(next);
+  }
+  return { chosen, full: chosen.length >= MAX_APP_SOURCES, toggle };
+}
+
+/** Connections to tick, for building on some of them. */
+function ConnectionChoice({ connections, choice, disabled }: { connections: OnboardingConnection[]; choice: ReturnType<typeof useChoice>; disabled: boolean }) {
+  return (
+    <ul className="flex flex-wrap gap-x-4 gap-y-1.5">
+      {connections.map((connection) => {
+        const checked = choice.chosen.includes(connection.id);
+        return (
+          <li key={connection.id} className="min-w-0">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={checked}
+                disabled={disabled || (!checked && choice.full)}
+                onChange={() => choice.toggle(connection.id)}
+                className="size-4 shrink-0 accent-foreground"
+              />
+              <span className="truncate">{connection.name}</span>
+            </label>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function PickStep({
   picks,
   offered,
   connections,
-  demos,
-  building,
+  demo,
+  locked,
+  installing,
   onPick,
   onOpen,
   onBuild,
-  onError,
+  onSample,
 }: {
   picks: DataPick[];
   offered: Map<string, SourceOption>;
   connections: OnboardingConnection[];
-  demos: OnboardingDemo[];
-  building: boolean;
+  demo: OnboardingDemo | undefined;
+  /** Something is under way: nothing else can be started. */
+  locked: boolean;
+  installing: boolean;
   onPick: (pick: PickKey) => void;
   onOpen: (entry: CatalogEntry) => void;
-  onBuild: (ids: string[], from: "sample" | "existing") => void;
-  onError: (message: string | null) => void;
+  onBuild: (ids: string[]) => void;
+  onSample: (demo: OnboardingDemo) => void;
 }) {
-  const orgId = useWorkspaceId();
   const [query, setQuery] = useState("");
-  const [installing, setInstalling] = useState(false);
   const entries = startingEntries(offered);
   const typed = query.trim();
   // Before typing: what the cards don't cover. Typing finds everything, and a covered one opens its card's step.
   const shown = typed ? searchCatalog(typed).filter((entry) => entries.some((candidate) => candidate.key === entry.key)) : entries.filter((entry) => !coveredBy(entry, picks));
-  const own = connections.filter((connection) => !connection.demo);
-  const demo = demos[0];
-
-  function sample() {
-    if (!demo) return;
-    onError(null);
-    if (demo.connectionId) return onBuild([demo.connectionId], "sample");
-    setInstalling(true);
-    void installDemoAction({ orgId, dataset: demo.key }).then((result) => {
-      setInstalling(false);
-      if (result.ok) onBuild([result.data.id], "sample");
-      else onError(result.error.message);
-    });
-  }
+  const own = connections.filter((connection) => !connection.demo && connection.ready);
+  const choice = useChoice(own);
 
   return (
     <>
       <Heading title="Where's your data?" description="Pick where your numbers live. OpenDashboards connects to it, read-only, and builds your first dashboard on it." />
 
       {own.length > 0 && (
-        <section className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3.5">
-          <span className="min-w-0 text-sm">
-            <span className="font-medium">Already connected: </span>
-            <span className="text-muted-foreground">{own.map((connection) => connection.name).join(", ")}</span>
-          </span>
-          <Button size="sm" disabled={building} onClick={() => onBuild(own.map((connection) => connection.id), "existing")}>
+        <section aria-labelledby="onboarding-connected" className="mb-8 flex flex-wrap items-end justify-between gap-3 rounded-xl border p-3.5">
+          <div className="min-w-0 flex-1 basis-64">
+            <h2 id="onboarding-connected" className="mb-2 text-sm font-medium">
+              Already connected
+            </h2>
+            <ConnectionChoice connections={own} choice={choice} disabled={locked} />
+          </div>
+          <Button size="sm" disabled={locked || choice.chosen.length === 0} onClick={() => onBuild(choice.chosen)}>
             Build with these
             <ArrowRightIcon aria-hidden />
           </Button>
@@ -329,7 +431,7 @@ function PickStep({
           const tile = pick.key === "mcp" ? ANY_MCP_SERVER.tile : offered.get(pick.sources.find((key) => offered.has(key)) ?? "")?.tile ?? "";
           return (
             <li key={pick.key}>
-              <button type="button" onClick={() => onPick(pick.key)} disabled={building} className={cn(card, "flex w-full items-center gap-3.5 p-4 text-left")}>
+              <button type="button" onClick={() => onPick(pick.key)} disabled={locked} className={cn(card, "flex w-full items-center gap-3.5 p-4 text-left")}>
                 <SourceTile label={tile} className="size-10" />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[0.9375rem] font-medium">{pick.title}</span>
@@ -367,7 +469,7 @@ function PickStep({
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={building}
+                  disabled={locked}
                   onClick={() => (covered ? onPick(covered) : onOpen(entry))}
                 >
                   <SourceTile label={entry.tile} className="size-4 rounded-[4px] text-[0.5rem]" />
@@ -380,7 +482,7 @@ function PickStep({
         {typed && shown.length === 0 && (
           <p className="mt-2 text-sm text-muted-foreground">
             Nothing called &ldquo;{typed}&rdquo; yet. If it has a remote MCP server, connect it under{" "}
-            <button type="button" onClick={() => onPick("mcp")} className="font-medium text-foreground underline-offset-2 hover:underline">
+            <button type="button" onClick={() => onPick("mcp")} disabled={locked} className="font-medium text-foreground underline-offset-2 hover:underline">
               MCP Server
             </button>
             .
@@ -397,8 +499,8 @@ function PickStep({
           </div>
           <button
             type="button"
-            onClick={sample}
-            disabled={building || installing}
+            onClick={() => onSample(demo)}
+            disabled={locked}
             className={cn(card, "flex w-full items-center gap-3.5 border-dashed bg-neutral-50/60 p-4 text-left")}
           >
             <SourceTile label="DM" className="size-10" />
@@ -408,7 +510,7 @@ function PickStep({
               <span className="mt-0.5 block text-sm text-muted-foreground">Connect your own any time.</span>
             </span>
             <span className="flex shrink-0 items-center gap-1 rounded-md border bg-background px-2.5 py-1.5 text-xs font-medium">
-              {installing || building ? <Loader2Icon className="size-3.5 animate-spin text-muted-foreground" aria-hidden /> : "Explore sample"}
+              {installing ? <Loader2Icon className="size-3.5 animate-spin text-muted-foreground" aria-hidden /> : "Explore sample"}
             </span>
           </button>
         </section>
@@ -431,15 +533,19 @@ function ConnectStep({
   pick,
   offered,
   connections,
-  building,
+  locked,
+  signingIn,
   onOpen,
+  onSignIn,
   onBuild,
 }: {
   pick: DataPick;
   offered: Map<string, SourceOption>;
   connections: OnboardingConnection[];
-  building: boolean;
+  locked: boolean;
+  signingIn: McpServiceKey | null;
   onOpen: (opening: Opening) => void;
+  onSignIn: (service: McpServiceKey, label: string) => void;
   onBuild: (ids: string[]) => void;
 }) {
   const copy = CONNECT_COPY[pick.key];
@@ -447,12 +553,12 @@ function ConnectStep({
     <>
       <Heading title={copy.title} description={copy.description} />
       {pick.key === "mcp" ? (
-        <McpConnect offered={offered} connections={connections} building={building} onOpen={onOpen} />
+        <McpConnect offered={offered} locked={locked} signingIn={signingIn} onOpen={onOpen} onSignIn={onSignIn} />
       ) : pick.key === "database" ? (
         <ul className="flex flex-col gap-2.5">
           {pick.sources.flatMap((key) => offered.get(key) ?? []).map((source) => (
             <li key={source.key}>
-              <button type="button" disabled={building} onClick={() => onOpen({ source })} className={cn(card, "flex w-full items-center gap-3.5 p-4 text-left")}>
+              <button type="button" disabled={locked} onClick={() => onOpen({ source })} className={cn(card, "flex w-full items-center gap-3.5 p-4 text-left")}>
                 <SourceTile label={source.tile} className="size-10" />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[0.9375rem] font-medium">{source.label}</span>
@@ -464,7 +570,7 @@ function ConnectStep({
           ))}
         </ul>
       ) : (
-        <SignInList pick={pick} offered={offered} connections={connections} building={building} onOpen={onOpen} onBuild={onBuild} />
+        <SignInList pick={pick} offered={offered} connections={connections} locked={locked} onOpen={onOpen} onBuild={onBuild} />
       )}
     </>
   );
@@ -475,19 +581,20 @@ function SignInList({
   pick,
   offered,
   connections,
-  building,
+  locked,
   onOpen,
   onBuild,
 }: {
   pick: DataPick;
   offered: Map<string, SourceOption>;
   connections: OnboardingConnection[];
-  building: boolean;
+  locked: boolean;
   onOpen: (opening: Opening) => void;
   onBuild: (ids: string[]) => void;
 }) {
   const types = new Set(pick.sources);
-  const connected = connections.filter((connection) => !connection.demo && types.has(connection.type));
+  const connected = connections.filter((connection) => !connection.demo && connection.ready && types.has(connection.type));
+  const choice = useChoice(connected);
   return (
     <>
       <ul className="divide-y rounded-xl border">
@@ -496,13 +603,23 @@ function SignInList({
           return (
             <li key={source.key} className="flex items-center gap-3.5 p-4">
               <SourceTile label={source.tile} className="size-10" />
-              <span className="min-w-0 flex-1">
-                <span className="block text-[0.9375rem] font-medium">{source.label}</span>
-                <span className="mt-0.5 block truncate text-sm text-muted-foreground">
-                  {mine.length ? `Connected: ${mine.map((connection) => connection.name).join(", ")}` : source.blurb}
-                </span>
-              </span>
-              <Button variant={mine.length ? "ghost" : "outline"} size="sm" disabled={building} onClick={() => onOpen({ source })}>
+              <div className="min-w-0 flex-1">
+                <p className="text-[0.9375rem] font-medium">{source.label}</p>
+                {mine.length ? (
+                  <div className="mt-1.5">
+                    <ConnectionChoice connections={mine} choice={choice} disabled={locked} />
+                  </div>
+                ) : (
+                  <p className="mt-0.5 truncate text-sm text-muted-foreground">{source.blurb}</p>
+                )}
+              </div>
+              {/* A name of its own from the start: shared connections with the same one can't be told apart. */}
+              <Button
+                variant={mine.length ? "ghost" : "outline"}
+                size="sm"
+                disabled={locked}
+                onClick={() => onOpen({ source, initialValues: { name: freeName(source.label, connections) } })}
+              >
                 {mine.length ? <PlusIcon aria-hidden /> : null}
                 {mine.length ? "Add another" : "Sign in"}
               </Button>
@@ -511,66 +628,44 @@ function SignInList({
         })}
       </ul>
       <div className="mt-6 flex justify-end">
-        <Button disabled={building || connected.length === 0} onClick={() => onBuild(connected.map((connection) => connection.id))}>
-          {building && <Loader2Icon className="animate-spin" aria-hidden />}
-          {building ? "Opening your app…" : "Build my dashboard"}
-          {!building && <ArrowRightIcon aria-hidden />}
+        <Button disabled={locked || choice.chosen.length === 0} onClick={() => onBuild(choice.chosen)}>
+          Build my dashboard
+          <ArrowRightIcon aria-hidden />
         </Button>
       </div>
     </>
   );
 }
 
-/** `name`, or if a connection has it, the first of "name 2", "name 3"… that's free. */
-function freeName(name: string, taken: string[]): string {
-  const used = new Set(taken.map((other) => other.trim().toLowerCase()));
-  if (!used.has(name.toLowerCase())) return name;
-  for (let n = 2; ; n++) if (!used.has(`${name} ${n}`.toLowerCase())) return `${name} ${n}`;
-}
-
 /**
  * Any MCP server by its URL, first and in plain sight; the known ones below.
- * A known one that signs in is one click: its own sign-in page, shared with
- * the workspace under its own name, and back here. One that needs a key
- * opens the form for it.
+ * A known one that signs in is one click; one that needs a key opens the form
+ * for it.
  */
 function McpConnect({
   offered,
-  connections,
-  building,
+  locked,
+  signingIn,
   onOpen,
+  onSignIn,
 }: {
   offered: Map<string, SourceOption>;
-  connections: OnboardingConnection[];
-  building: boolean;
+  locked: boolean;
+  signingIn: McpServiceKey | null;
   onOpen: (opening: Opening) => void;
+  onSignIn: (service: McpServiceKey, label: string) => void;
 }) {
-  const orgId = useWorkspaceId();
   const [url, setUrl] = useState("");
-  const [signingIn, setSigningIn] = useState<McpServiceKey | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const presets = startingEntries(offered).filter((entry) => entry.open.kind === "mcp");
   const mcp = { type: "mcp" as const, flavor: null };
-
-  async function signIn(service: McpServiceKey, label: string) {
-    setError(null);
-    setSigningIn(service);
-    trackClient("onboarding_mcp_one_click", { service }, orgId);
-    const name = freeName(label, connections.map((connection) => connection.name));
-    const result = await addConnectionWithSignInAction({ orgId, type: "mcp", name, sharing: "org", service, returnTo: workspacePath(orgId, "apps") });
-    if (!result.ok) {
-      setSigningIn(null);
-      return setError(result.error.message);
-    }
-    window.location.assign(result.data.authorizationUrl);
-  }
 
   function pickPreset(entry: CatalogEntry) {
     if (entry.open.kind !== "mcp") return;
     const service = entry.open.service;
-    if (mcpService(service)?.auth.includes("oauth")) void signIn(service, entry.label);
+    if (mcpService(service)?.auth.includes("oauth")) onSignIn(service, entry.label);
     else onOpen({ source: mcp, service });
   }
+
   return (
     <>
       <form
@@ -594,7 +689,7 @@ function McpConnect({
             spellCheck={false}
             className="min-w-60 flex-1 font-mono text-[0.8125rem]"
           />
-          <Button type="submit" disabled={building || !url.trim()}>
+          <Button type="submit" disabled={locked || !url.trim()}>
             Connect
           </Button>
         </div>
@@ -609,7 +704,7 @@ function McpConnect({
               <li key={entry.key}>
                 <button
                   type="button"
-                  disabled={building || signingIn !== null}
+                  disabled={locked}
                   onClick={() => pickPreset(entry)}
                   className={cn(card, "flex h-full w-full items-center gap-3 p-3 text-left")}
                 >
@@ -625,18 +720,6 @@ function McpConnect({
         </section>
       )}
 
-      {error && (
-        <p role="alert" className="mt-4 text-sm text-destructive">
-          {error}
-        </p>
-      )}
-
-      {building && (
-        <p role="status" className="mt-6 flex items-center justify-center gap-2 text-sm text-muted-foreground">
-          <Loader2Icon className="size-4 animate-spin" aria-hidden />
-          Connected. Opening your app…
-        </p>
-      )}
     </>
   );
 }

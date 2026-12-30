@@ -78,10 +78,10 @@ describe("the shared sign-in flow", () => {
   });
 
   it("comes back to onboarding when a new connection's sign-in started there, and nowhere else it's told", async () => {
-    const home = `/w/${connectionId}/apps`;
+    const home = `/w/${connectionId}/apps?use=ads`;
     expect(await startNewSignIn(scope, { type: "googleads", name: "Ads", returnTo: home }, deps)).toMatchObject({ ok: true });
     expect(service.startSignIn).toHaveBeenCalledWith(scope, expect.objectContaining({ connectionId: null, returnTo: home }));
-    for (const returnTo of ["https://evil.example.com/", "//evil.example.com", `/w/${connectionId}/connections`, `${home}?next=/x`, `/w/${connectionId}/apps/`]) {
+    for (const returnTo of ["https://evil.example.com/", "//evil.example.com", `/w/${connectionId}/connections`, `${home}&next=/x`, `/w/${connectionId}/apps/`]) {
       expect(await startNewSignIn(scope, { type: "googleads", name: "Ads", returnTo }, deps)).toMatchObject({ ok: false, error: { code: "validation" } });
     }
     expect(service.startSignIn).toHaveBeenCalledTimes(1);

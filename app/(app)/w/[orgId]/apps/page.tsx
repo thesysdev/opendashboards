@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { PromptBox } from "@/components/apps/prompt-box";
+import { SignInResult } from "@/components/connections/sign-in-result";
 import { Onboarding } from "@/components/onboarding/onboarding";
 import { SectionLabel } from "@/components/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -42,18 +43,27 @@ async function Home({ params }: { params: Params }) {
   const [apps, connections] = await Promise.all([getAppService().list(member), connectionService.list(member)]);
 
   // A viewer only opens what's shared with them: no composer, and nothing to set up.
-  if (!can("app", "create", asWorkspace(member.role))) return <SharedApps apps={apps} />;
+  if (!can("app", "create", asWorkspace(member.role))) {
+    return (
+      <>
+        <SignInResult />
+        <SharedApps apps={apps} />
+      </>
+    );
+  }
   if (!apps.length) {
     const demos = await connectionService.listDemoDatasets(member);
     return (
       <Onboarding
-        connections={connections.map(({ id, name, type, shortSource, tile, demo }) => ({
+        connections={connections.map(({ id, name, type, shortSource, tile, demo, signInStatus }) => ({
           id,
           name,
           type,
           source: shortSource,
           tile,
           demo: demo?.key ?? null,
+          // A sign-in nobody (or, for a personal one, not this person) has made can't be queried yet.
+          ready: signInStatus === null || signInStatus === "signedIn",
         }))}
         sources={connectionService.sourceOptions()}
         demos={demos.map(({ key, name, description, prompts, connectionId }) => ({
@@ -71,6 +81,8 @@ async function Home({ params }: { params: Params }) {
   const now = new Date();
   return (
     <>
+      {/* A sign-in started in onboarding comes back here, and there may be an app by then. */}
+      <SignInResult />
       <div className="relative mx-auto w-full max-w-3xl px-6 pt-20 sm:pt-28">
         <h1 className="text-center text-3xl font-bold tracking-tight sm:text-[2.5rem] sm:leading-tight">
           What do you want to build?

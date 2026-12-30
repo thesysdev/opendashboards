@@ -178,8 +178,16 @@ export const postgresSource: ConnectionSource<PostgresConfig> = {
             field: "host",
             message:
               error.flavor === "supabase"
-                ? "Supabase didn't answer in time. Use the Session pooler string from Supabase → Connect, and check the host and port."
-                : "The server didn't answer in time. Check the host and port. OpenDashboards has no fixed address, so a firewall in front of the database has to allow connections from anywhere.",
+                ? "Supabase didn't answer in time. Check that this is the project's Session pooler string."
+                : "The server didn't answer in time. Check the host and port, and whether a firewall blocks OpenDashboards, which has no fixed address to allow.",
+          },
+        };
+      case "query_timeout":
+        return {
+          status: "unavailable",
+          error: {
+            code: "timeout",
+            message: `The query took longer than ${appConfig().postgres.statementTimeoutMs / 1000} seconds and was stopped. Filter to a shorter date range, use indexed columns in WHERE, or aggregate before joining.`,
           },
         };
       case "tls_failed":

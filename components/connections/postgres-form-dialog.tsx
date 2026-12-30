@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2Icon, TriangleAlertIcon } from "lucide-react";
+import { ExternalLinkIcon, Loader2Icon, TriangleAlertIcon } from "lucide-react";
 import { useId, useState, useTransition } from "react";
 import { toast } from "sonner";
 
@@ -72,6 +72,8 @@ const EMPTY: Values = {
   sslMode: "verify-full",
 };
 
+const MISSING_PASSWORD = "Put your database password in the string, in place of the placeholder.";
+
 const READ_ONLY_ROLE_SQL = `CREATE ROLE dashboards_reader LOGIN PASSWORD '…';
 GRANT CONNECT ON DATABASE your_db TO dashboards_reader;
 GRANT USAGE ON SCHEMA public TO dashboards_reader;
@@ -124,6 +126,7 @@ export function PostgresFormDialog(props: Props) {
   /** Fills the fields from a pasted postgres:// URL. The URL itself is never sent. */
   function applyConnectionString(text: string) {
     setConnectionString(text);
+    if (simple) return applyWholeString(text);
     if (!text.trim()) return setPasteNote(null);
     const parsed = parseConnectionString(text);
     if (!parsed) return setPasteNote("That isn't a postgres:// connection string.");
@@ -145,12 +148,22 @@ export function PostgresFormDialog(props: Props) {
       if (!current.name.trim()) next.name = suggestConnectionName(next);
       return next;
     });
-    if (simple) {
-      setFieldErrors(parsed.passwordMissing ? { password: "Replace [YOUR-PASSWORD] in the string with your database password." } : {});
-      return setPasteNote(null);
-    }
     setFieldErrors(parsed.passwordMissing ? { password: "The string has a placeholder where the password goes. Enter your database password." } : {});
     setPasteNote(parsed.passwordMissing ? "Filled in the fields below, except the password." : "Filled in the fields below. Check them, then test.");
+  }
+
+  /**
+   * The one-line form: the string is the whole connection, so each one replaces
+   * everything the last one said. What it leaves out stays empty, and is asked
+   * for, rather than kept from a string that's no longer there.
+   */
+  function applyWholeString(text: string) {
+    const { passwordMissing, sslMode: _sslMode, port, ...parsed } = parseConnectionString(text) ?? {};
+    const next: Values = { ...initial, ...parsed, ...(port !== undefined && { port: String(port) }) };
+    // Encryption is always the service's own setting: there's no switch here to change what a string asked for.
+    setValues({ ...next, name: suggestConnectionName(next) });
+    setFieldErrors(passwordMissing ? { password: MISSING_PASSWORD } : {});
+    setFormError(null);
   }
 
   /** A whole connection string typed or pasted into Host is treated as one. */
@@ -166,9 +179,9 @@ export function PostgresFormDialog(props: Props) {
   function validate(): Partial<Record<ConnectionField, string>> {
     const errors: Partial<Record<ConnectionField, string>> = {};
     if (simple) {
-      if (!connectionString.trim()) return { host: "Paste the Session pooler connection string from Supabase → Connect." };
+      if (!connectionString.trim()) return { host: "Paste your Session pooler connection string." };
       if (!parseConnectionString(connectionString)) return { host: "That isn't a postgres:// connection string." };
-      if (!values.password) return { password: "Replace [YOUR-PASSWORD] in the string with your database password." };
+      if (!values.password) return { password: MISSING_PASSWORD };
     }
     const password = passwordSchema.safeParse(values.password);
     if (!password.success) errors.password = password.error.issues[0]?.message;
@@ -281,7 +294,19 @@ export function PostgresFormDialog(props: Props) {
                   autoFocus
                   className="font-mono text-[0.8125rem]"
                 />
-                <FieldDescription>In Supabase, click Connect, choose Session pooler, and copy the string. A read-only database user is preferred.</FieldDescription>
+                <FieldDescription>
+                  Copy your project&apos;s{" "}
+                  <a
+                    href={POSTGRES_FLAVORS.supabase.docs}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="inline-flex items-center gap-0.5 font-medium text-foreground underline-offset-2 hover:underline"
+                  >
+                    Session pooler string
+                    <ExternalLinkIcon className="size-3" aria-hidden />
+                  </a>{" "}
+                  and put your password in it as it is. A read-only database user is preferred.
+                </FieldDescription>
                 {/* One line, so whatever the test says about any part of it shows here. */}
                 <FieldError>{[...new Set(Object.values(fieldErrors).filter(Boolean))].join(" ")}</FieldError>
                 {/* The bigger problem, whatever else is wrong; once a test has said it under the field, not twice. */}
@@ -289,8 +314,8 @@ export function PostgresFormDialog(props: Props) {
                   <p role="status" className="flex gap-2 rounded-lg border px-3 py-2 text-sm">
                     <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden />
                     <span>
-                      This is Supabase&apos;s direct connection string, which only works over IPv6. Choose{" "}
-                      <strong className="font-medium">Session pooler</strong> in Supabase → Connect and copy that string instead.
+                      This is Supabase&apos;s direct connection string. OpenDashboards can&apos;t reach it over IPv6, so it only
+                      works with the project&apos;s IPv4 add-on. Use the Session pooler string instead.
                     </span>
                   </p>
                 )}
