@@ -262,6 +262,8 @@ const policy = {
       view: onConnection({ allow: connectionVisible, denied: NO_CONNECTION }),
       /** Query it. One that requires sign-in then needs the caller's own sign-in, which isn't a permission. */
       use: onConnection({ allow: connectionVisible, denied: NO_CONNECTION }),
+      /** Query it directly, as an agent does before it builds. A viewer only ever sees what dashboards show. */
+      explore: onConnection({ allow: (f) => connectionVisible(f) && builder(f), denied: "Only an editor or admin of this workspace can query its connections directly." }),
       update: onConnection({ allow: manages, denied: notManaging }),
       delete: onConnection({ allow: manages, denied: notManaging }),
       /** Sign in, or again: as themselves for one that requires sign-in, as the one everyone runs as for a shared one. */

@@ -5,6 +5,8 @@ import { NextResponse } from "next/server";
 import { config } from "@/config";
 import { workspacePath } from "@/lib/apps/paths";
 import { UnauthorizedError } from "@/lib/auth/user";
+import { finishSignInHandoff } from "@/lib/handoffs";
+import { logError } from "@/lib/log";
 import { lastMember, requireKnownUser } from "@/lib/orgs";
 
 import type { Result } from "./errors";
@@ -26,6 +28,10 @@ export async function signInCallback(finish: (userId: string) => Promise<Result<
   }
 
   const result = await finish(userId);
+  // Started because an agent asked: it can now see it's done. The sign-in is saved either way.
+  if (result.ok) {
+    await finishSignInHandoff(userId, result.from?.returnTo ?? null, result.data.id).catch((error) => logError("handoffs.signIn", error));
+  }
   // Back where it started, however it ended. Only a callback that matches no sign-in of theirs
   // doesn't say which workspace it was for: then the one they were last in.
   const orgId = result.from ? result.from.orgId : (await lastMember())?.orgId;

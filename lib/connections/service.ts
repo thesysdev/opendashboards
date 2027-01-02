@@ -938,6 +938,12 @@ export function createConnectionService(deps: ConnectionServiceDeps) {
       await discardPending(deleted.pending);
     },
 
+    /** Which workspace a connection is in and what the policy decides on, for a member of it. Null: no such connection for them. */
+    async describe(userId: string, connectionId: string): Promise<{ orgId: string; facts: ConnectionFacts } | null> {
+      const found = await find(userId, connectionId);
+      return found?.row.orgId ? { orgId: found.row.orgId, facts: found.facts } : null;
+    },
+
     /**
      * A connection opened for a tool: its settings and decrypted credential,
      * only if the caller can query it and it is of `type`. With `orgId`, only

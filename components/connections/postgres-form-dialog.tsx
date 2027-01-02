@@ -17,6 +17,7 @@ import {
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import type { ConnectionField } from "@/lib/connections/errors";
+import type { Prefill } from "@/lib/connections/prefill";
 import { connectionNameSchema } from "@/lib/connections/schemas";
 import {
   DEFAULT_PORT,
@@ -35,6 +36,7 @@ import {
 import { CertificateCheckField } from "./certificate-check-field";
 import { showConnectionWarnings } from "./connection-feedback";
 import type { SecretMode } from "./connection-form-dialog";
+import { PrefillNote } from "./prefill-note";
 import { useWorkspaceId } from "@/lib/apps/use-workspace";
 
 type Props = {
@@ -46,10 +48,11 @@ type Props = {
       mode: "create";
       /** A hosted service that's Postgres underneath: tailors the title, hints and SSL default. */
       flavor?: PostgresFlavor | null;
+      prefill?: Prefill;
       /** Called with the new connection's id once it's saved. */
       onCreated?: (id: string) => void;
     }
-  | { mode: "replace"; connection: { id: string; name: string } }
+  | { mode: "replace"; connection: { id: string; name: string }; /** Called once the new key or password is saved. */ onSaved?: () => void }
 );
 
 type Values = {
@@ -84,8 +87,18 @@ export function PostgresFormDialog(props: Props) {
   const orgId = useWorkspaceId();
   const { open, onOpenChange, secretMode } = props;
   const replacing = props.mode === "replace";
+  const prefill = props.mode === "create" ? props.prefill : undefined;
+  const host = prefill?.settings?.host;
+  const service = (props.mode === "create" && props.flavor) || (host && flavorOf(host));
   const flavor = props.mode === "create" && props.flavor ? POSTGRES_FLAVORS[props.flavor] : null;
-  const initial: Values = flavor ? { ...EMPTY, sslMode: flavor.sslMode } : EMPTY;
+  const initial: Values = {
+    ...EMPTY,
+    ...(service && { sslMode: POSTGRES_FLAVORS[service].sslMode }),
+    ...prefill?.settings,
+    ...(prefill?.name && { name: prefill.name }),
+  };
+  // Filled in by an agent: starts at the first thing it left out. Otherwise at the connection string.
+  const startAt = host ? ((["name", "database", "user"] as const).find((key) => !initial[key]) ?? "password") : "url";
 
   const [values, setValues] = useState<Values>(initial);
   const [connectionString, setConnectionString] = useState("");
@@ -195,6 +208,7 @@ export function PostgresFormDialog(props: Props) {
         showConnectionWarnings(result.data?.warnings);
         onOpenChange(false);
         reset();
+        if (props.mode === "replace") props.onSaved?.();
         if (props.mode === "create" && result.data && "id" in result.data && typeof result.data.id === "string") {
           props.onCreated?.(result.data.id);
         }
@@ -228,6 +242,7 @@ export function PostgresFormDialog(props: Props) {
         spellCheck={false}
         aria-invalid={!!fieldErrors[key] || undefined}
         required
+        autoFocus={startAt === key}
         {...extra}
       />
       <FieldError>{fieldErrors[key]}</FieldError>
@@ -256,6 +271,7 @@ export function PostgresFormDialog(props: Props) {
           </DialogHeader>
 
           <FieldGroup className="my-6 gap-5">
+            {prefill?.settings && <PrefillNote />}
             {!replacing && (
               <>
                 <Field>
@@ -267,7 +283,7 @@ export function PostgresFormDialog(props: Props) {
                     placeholder="postgres://user:password@host:5432/database"
                     autoComplete="off"
                     spellCheck={false}
-                    autoFocus
+                    autoFocus={startAt === "url"}
                   />
                   <FieldDescription>
                     {pasteNote ?? "Paste one to fill in everything below, or fill in the fields yourself. It isn't saved."}
@@ -324,7 +340,7 @@ export function PostgresFormDialog(props: Props) {
                 onChange={(e) => update("password", e.target.value)}
                 autoComplete="off"
                 aria-invalid={!!fieldErrors.password || undefined}
-                autoFocus={replacing}
+                autoFocus={replacing || startAt === "password"}
               />
               {/* Hosted services always need a password, so the hint would contradict the error for leaving it empty. */}
               {!flavor && !flavorOf(values.host) && (

@@ -401,6 +401,78 @@ export const stripeEvents = pgTable("stripe_events", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/**
+ * Something an agent (the Build chat, or one connected over MCP) needs the
+ * person to do themselves: connect a source, sign in, enter a new key. It has
+ * a page in the workspace, for that one person, and can be finished once. Kept
+ * after, so the agent can ask how it went.
+ */
+export const handoffs = pgTable(
+  "handoffs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id").notNull(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => orgs.id, { onDelete: "cascade" }),
+    /** What it asks for (HandoffRequest in lib/handoffs/types.ts), nothing secret. */
+    request: jsonb("request").notNull(),
+    status: text("status").$type<"waiting" | "done" | "cancelled">().notNull().default("waiting"),
+    /** What came of it, e.g. the new connection's id. */
+    result: jsonb("result"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (table) => [index("handoffs_user_id_idx").on(table.userId, table.createdAt)],
+);
+
+/**
+ * A dashboard being created or edited in OpenUI Cloud, for an agent that
+ * asks later how it went: a build can take longer than one tool call may.
+ */
+export const builds = pgTable(
+  "builds",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id").notNull(),
+    appId: uuid("app_id")
+      .notNull()
+      .references(() => apps.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<"create" | "edit">().notNull(),
+    /** The OpenUI Cloud artifact, once it has one. */
+    artifactId: text("artifact_id"),
+    status: text("status").$type<"building" | "ready" | "failed">().notNull().default("building"),
+    /** Why it failed. */
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (table) => [index("builds_app_id_idx").on(table.appId, table.createdAt)],
+);
+
+/**
+ * What a person's open dashboard page last showed that only their browser
+ * knows: the filters they picked, and errors drawing it. One row per person
+ * and dashboard, so an agent they ask about "this chart" sees what they see.
+ */
+export const dashboardViews = pgTable(
+  "dashboard_views",
+  {
+    userId: text("user_id").notNull(),
+    dashboardId: uuid("dashboard_id")
+      .notNull()
+      .references(() => dashboards.id, { onDelete: "cascade" }),
+    /** Filter values by name, e.g. {"$range": "90d"}. */
+    filters: jsonb("filters").$type<Record<string, unknown>>().notNull(),
+    errors: jsonb("errors").$type<string[]>().notNull(),
+    seenAt: timestamp("seen_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.dashboardId] })],
+);
+
+export * from "./agent-auth-schema";
+
 export type DataConnectionRow = typeof dataConnections.$inferSelect;
 export type ConnectionSignInRow = typeof connectionSignIns.$inferSelect;
 export type ConnectionStatus = (typeof connectionStatusEnum.enumValues)[number];

@@ -33,6 +33,10 @@ export const createAppSchema = z
       .transform((ids) => [...new Set(ids)]),
   })
   .strict();
+/** An app an agent makes to build in itself: no first prompt for the Build chat, and it may name it. */
+export const newAppSchema = z
+  .object({ name: appNameSchema.optional(), connectionIds: createAppSchema.shape.connectionIds })
+  .strict();
 export const renameAppSchema = z.object({ id: appIdSchema, name: appNameSchema }).strict();
 export const appRefSchema = z.object({ id: appIdSchema }).strict();
 /** Someone outside the workspace who may view an app, by the email they sign in with. */

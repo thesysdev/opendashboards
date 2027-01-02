@@ -53,6 +53,28 @@ export const READ_ACCESS_SQL = `
     AND n.nspname NOT LIKE 'pg_temp%'
     AND has_schema_privilege(n.oid, 'USAGE')`;
 
+/** Tables and views the role can read. From pg_catalog: information_schema leaves materialized views out. */
+export const TABLES_SQL = `
+  SELECT n.nspname AS schema, c.relname AS table,
+         CASE c.relkind WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW' WHEN 'f' THEN 'FOREIGN' ELSE 'BASE TABLE' END AS kind,
+         string_agg(a.attname || ' ' || format_type(a.atttypid, NULL), ', ' ORDER BY a.attnum) AS columns
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+  WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
+    AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+    AND ($1::text IS NULL OR n.nspname = $1::text)
+    AND has_schema_privilege(n.oid, 'USAGE')
+    AND has_column_privilege(c.oid, a.attnum, 'SELECT')
+  GROUP BY n.nspname, c.relname, c.relkind
+  ORDER BY n.nspname, c.relname`;
+
+/**
+ * date, timestamp and arrays of them, read as text. They have no timezone, and
+ * pg would take them as our server's local time, which can move them a day.
+ */
+const READ_AS = new Map([[1082, 25], [1114, 25], [1182, 1009], [1115, 1009]]);
+
 /**
  * Driver settings for a user's server, without the socket. Exported for tests.
  *
@@ -80,6 +102,7 @@ export function postgresClientConfig(target: PostgresTarget): pg.ClientConfig {
     connectionTimeoutMillis: appConfig().postgres.connectTimeoutMs,
     query_timeout: appConfig().postgres.statementTimeoutMs + 2_000,
     application_name: "opendashboards",
+    types: { getTypeParser: (type: number, format?: "text" | "binary") => pg.types.getTypeParser(READ_AS.get(type) ?? type, format as "text") },
   };
 }
 
@@ -162,14 +185,7 @@ export function queryPostgres(
 export function listPostgresTables(target: PostgresTarget, schema?: string): Promise<QueryResult> {
   return queryPostgres(
     target,
-    `SELECT c.table_schema AS schema, c.table_name AS table, t.table_type AS kind,
-            string_agg(c.column_name || ' ' || c.data_type, ', ' ORDER BY c.ordinal_position) AS columns
-     FROM information_schema.columns c
-     JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
-     WHERE c.table_schema NOT IN ('pg_catalog', 'information_schema')
-       AND ($1::text IS NULL OR c.table_schema = $1::text)
-     GROUP BY c.table_schema, c.table_name, t.table_type
-     ORDER BY c.table_schema, c.table_name`,
+    TABLES_SQL,
     [schema ?? null],
     500,
   );

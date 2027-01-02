@@ -2,6 +2,7 @@ import { LockIcon } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { DeletedAppOr } from "@/components/apps/deleted-app";
 import { Button } from "@/components/ui/button";
 import { requireKnownUser } from "@/lib/orgs";
 
@@ -14,16 +15,18 @@ import { requireKnownUser } from "@/lib/orgs";
 export default function AppNotFound() {
   return (
     <div className="flex min-h-full flex-col items-center justify-center px-6 py-16 text-center">
-      <div className="mb-4 flex size-11 items-center justify-center rounded-xl border bg-background">
-        <LockIcon className="size-5 text-muted-foreground" aria-hidden />
-      </div>
-      <h1 className="text-xl font-bold tracking-tight">You can&apos;t open this</h1>
-      <p className="mt-2 max-w-md text-sm text-muted-foreground">
-        It hasn&apos;t been shared with the account you&apos;re signed in with, or it no longer exists.
-      </p>
-      <Suspense fallback={null}>
-        <SignedInAs />
-      </Suspense>
+      <DeletedAppOr>
+        <div className="mb-4 flex size-11 items-center justify-center rounded-xl border bg-background">
+          <LockIcon className="size-5 text-muted-foreground" aria-hidden />
+        </div>
+        <h1 className="text-xl font-bold tracking-tight">You can&apos;t open this</h1>
+        <p className="mt-2 max-w-md text-sm text-muted-foreground">
+          It hasn&apos;t been shared with the account you&apos;re signed in with, or it no longer exists.
+        </p>
+        <Suspense fallback={null}>
+          <SignedInAs />
+        </Suspense>
+      </DeletedAppOr>
       <Button asChild variant="outline" size="sm" className="mt-6">
         <Link href="/apps">Go to your apps</Link>
       </Button>

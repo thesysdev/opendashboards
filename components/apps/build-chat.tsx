@@ -33,7 +33,7 @@ import remarkGfm from "remark-gfm";
 import "@openuidev/react-ui/styles/index.css";
 
 import { takePendingPromptAction } from "@/app/(app)/apps/actions";
-import { DASHBOARD_STARTED, type DashboardStarted } from "@/lib/agent/events";
+import { DASHBOARD_FINISHED, DASHBOARD_STARTED, type DashboardFinished, type DashboardStarted } from "@/lib/agent/events";
 import { VIEWING_DASHBOARD } from "@/lib/agent/messages";
 import { UpgradeDialog } from "@/components/billing/upgrade";
 import { useViewOnly, useWorkspacePlan } from "@/components/billing/workspace-plan";
@@ -48,6 +48,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { dashboardPath, frontendTokenPath, parseAppPath } from "@/lib/apps/paths";
 import { useWorkspaceId } from "@/lib/apps/use-workspace";
+import { markAppDeleted } from "./deleted-app";
 import { usePublishDashboardResponse, useSetBuildRunning, useSetCreatingDashboard } from "./app-workspace";
 import { scopeStorageToApp } from "@/lib/apps/thread-storage";
 import { cn } from "@/lib/utils";
@@ -59,6 +60,13 @@ function artifactIdOf(response: string): string | null {
   const id = parseMessage(response).attributes.artifact_id;
   return typeof id === "string" ? id : null;
 }
+
+/** The app a create call is for, as soon as its arguments have streamed that far: it's their first field. */
+const appOf = (args: string) => args.match(/"app"\s*:\s*"([^"]+)"/)?.[1];
+
+/** What the route tells the page about a dashboard being built. */
+type DashboardEvent = { event: "started"; value: DashboardStarted } | { event: "finished"; value: DashboardFinished };
+type DashboardListeners = Set<(event: DashboardEvent) => void>;
 
 /** GitHub-flavoured Markdown (tables, strikethrough), as react-ui's own text components enable it. */
 const markdownOptions: MarkDownRendererProps["options"] = { remarkPlugins: [[remarkGfm, { singleTilde: false }]] };
@@ -110,8 +118,8 @@ export function BuildChat({
     viewing.current = viewingId;
   }, [viewingId]);
 
-  // Who hears that a dashboard started building, from the chat route's own event: TurnEffects.
-  const [startedListeners] = useState(() => new Set<(started: DashboardStarted) => void>());
+  // Who hears how a dashboard's build is going, from the chat route's own events: TurnEffects.
+  const [dashboardListeners] = useState<DashboardListeners>(() => new Set());
 
   // fetchLLM's request, plus AG-UI `context` naming the dashboard on screen
   // (fetchLLM always sends an empty context). Same adapter and message format,
@@ -120,7 +128,7 @@ export function BuildChat({
   // thread's conversation.
   const llm = useMemo<ChatLLM>(
     () => ({
-      streamProtocol: withDashboardEvents(agUIAdapter(), startedListeners),
+      streamProtocol: withDashboardEvents(agUIAdapter(), dashboardListeners),
       send: ({ threadId, messages, signal }) =>
         fetch(`/api/apps/${encodeURIComponent(appId)}/chat`, {
           method: "POST",
@@ -135,7 +143,7 @@ export function BuildChat({
           signal,
         }),
     }),
-    [appId, startedListeners],
+    [appId, dashboardListeners],
   );
 
   return (
@@ -156,7 +164,7 @@ export function BuildChat({
           appId={appId}
           dashboards={dashboards}
           hasPendingPrompt={hasPendingPrompt}
-          startedListeners={startedListeners}
+          dashboardListeners={dashboardListeners}
         />
         {/* A new app's first prompt starts its own conversation: nothing to reopen. */}
         {!startedWithPrompt && <ReopenLastThread appId={appId} startedThread={startedThread} />}
@@ -379,6 +387,12 @@ function AssistantTurn({
     return rows;
   }, [active, activities, answer?.id]);
 
+  // What this turn's tools need the user to do themselves.
+  const requests = useMemo(() => {
+    const calls = new Set((merged.toolCalls ?? []).map((call) => call.id));
+    return allMessages.flatMap((message) => (message.role === "tool" && calls.has(message.toolCallId) ? (neededIn(message.content) ?? []) : []));
+  }, [merged, allMessages]);
+
   return (
     <div className="flex flex-col gap-3">
       {(activities.length > 0 || (live && !answerStarted)) && (
@@ -391,6 +405,37 @@ function AssistantTurn({
         />
       )}
       {answer?.content && <MarkDownRenderer textMarkdown={answer.content} options={markdownOptions} className="text-sm" />}
+      {requests.map((request) => (
+        <NeedsUser key={request.handoff} {...request} />
+      ))}
+    </div>
+  );
+}
+
+type Request = { handoff: string; url: string; reason: string };
+
+/** The `needs_user` a tool answered with, if it did. */
+function neededIn(content: unknown): Request | null {
+  if (typeof content !== "string" || !content.startsWith('{"needs_user"')) return null;
+  try {
+    const { handoff, url, reason } = (JSON.parse(content) as { needs_user: Request }).needs_user;
+    // Only ever our own page.
+    return new URL(url).pathname.endsWith(`/handoff/${handoff}`) ? { handoff, url: new URL(url).pathname, reason } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Something only the user can do, on its own page. In a new tab: this chat stays where it is. */
+function NeedsUser({ url, reason }: Request) {
+  return (
+    <div className="flex items-center gap-3 rounded-xl border p-3">
+      <p className="min-w-0 flex-1 text-sm">{reason}</p>
+      <Button size="sm" asChild>
+        <a href={url} target="_blank" rel="noopener">
+          Open
+        </a>
+      </Button>
     </div>
   );
 }
@@ -513,13 +558,13 @@ function TurnEffects({
   appId,
   dashboards,
   hasPendingPrompt,
-  startedListeners,
+  dashboardListeners,
 }: {
   appId: string;
   dashboards: Dashboard[];
   hasPendingPrompt: boolean;
-  /** Where the chat's stream hands a dashboard that started building. */
-  startedListeners: Set<(started: DashboardStarted) => void>;
+  /** Where the chat's stream hands what happens to a dashboard being built. */
+  dashboardListeners: DashboardListeners;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -549,23 +594,24 @@ function TurnEffects({
   // one has its page), though the call runs on until the build is saved or fails.
   const started = useRef(new Map<string, string | null>());
   useEffect(() => {
-    const onStarted = ({ toolCallId, tool, response }: DashboardStarted) => {
+    const onEvent = ({ event, value }: DashboardEvent) => {
+      const { toolCallId, response } = value;
       const artifactId = artifactIdOf(response);
-      started.current.set(toolCallId, artifactId);
+      if (event === "started") started.current.set(toolCallId, artifactId);
       if (!artifactId) return;
       publish(artifactId, response);
-      if (tool === "create_dashboard") {
+      if (event === "started" && value.tool === "create_dashboard") {
         // The new dashboard's renderer goes from pending to building.
         setCreating((creating) => (creating?.callId === toolCallId ? { ...creating, artifactId } : creating));
         opening.current = artifactId;
         router.refresh(); // The server has recorded it; the sidebar picks it up.
       }
     };
-    startedListeners.add(onStarted);
+    dashboardListeners.add(onEvent);
     return () => {
-      startedListeners.delete(onStarted);
+      dashboardListeners.delete(onEvent);
     };
-  }, [startedListeners, publish, setCreating, router]);
+  }, [dashboardListeners, publish, setCreating, router]);
   useEffect(() => {
     if (!isRunning) return;
     // Only this turn's messages, after the message that started it. The thread's
@@ -580,6 +626,8 @@ function TurnEffects({
       for (const call of message.toolCalls ?? []) {
         toolNames.set(call.id, call.function.name);
         if (call.function.name !== "create_dashboard" || answered.has(call.id)) continue;
+        // In another app: nothing to show here.
+        if (appOf(call.function.arguments) !== appId) continue;
         // A create shows its dashboard, pending, as soon as the call starts. One at a time.
         setCreating((creating) =>
           creating?.callId === call.id || (creating && !creating.done)
@@ -592,22 +640,14 @@ function TurnEffects({
       if (message.role !== "tool") continue;
       if (handled.current.has(message.id)) continue;
       handled.current.add(message.id);
-      const tool = toolNames.get(message.toolCallId);
-      if (tool !== "create_dashboard" && tool !== "edit_dashboard") continue;
-      const artifactId = artifactIdOf(message.content);
-      // A create that failed: back to the page it started on.
-      if (tool === "create_dashboard" && !artifactId)
+      // delete_app's result, for this app: the page it leaves behind says so.
+      if (message.content.includes(`"deleted":"${appId}"`)) markAppDeleted(appId);
+      // A create that never started: back to the page it was asked for on.
+      if (toolNames.get(message.toolCallId) === "create_dashboard" && !started.current.has(message.toolCallId)) {
         setCreating((creating) => (creating?.callId === message.toolCallId ? null : creating));
-      if (!artifactId) continue;
-      publish(artifactId, message.content);
-      // Started earlier: it's open already, and the last response only updates it.
-      if (tool === "create_dashboard" && !started.current.has(message.toolCallId)) {
-        setCreating((creating) => (creating?.callId === message.toolCallId ? { ...creating, artifactId } : creating));
-        opening.current = artifactId;
-        router.refresh(); // The server has recorded it; the sidebar picks it up.
       }
     }
-  }, [isRunning, messages, pathname, publish, setCreating, router]);
+  }, [appId, isRunning, messages, pathname, setCreating]);
 
   useEffect(() => {
     if (!opening.current) return;
@@ -644,16 +684,14 @@ function TurnEffects({
  * The chat's stream with the route's dashboard events taken out: each goes to
  * the listeners, and everything else on to the chat as before.
  */
-function withDashboardEvents(
-  adapter: StreamProtocolAdapter,
-  listeners: Set<(started: DashboardStarted) => void>,
-): StreamProtocolAdapter {
+function withDashboardEvents(adapter: StreamProtocolAdapter, listeners: DashboardListeners): StreamProtocolAdapter {
   return {
     async *parse(response) {
       for await (const event of adapter.parse(response)) {
         const custom = event as { type: string; name?: string; value?: unknown };
-        if (custom.type === EventType.CUSTOM && custom.name === DASHBOARD_STARTED) {
-          for (const listener of listeners) listener(custom.value as DashboardStarted);
+        if (custom.type === EventType.CUSTOM && (custom.name === DASHBOARD_STARTED || custom.name === DASHBOARD_FINISHED)) {
+          const heard = { event: custom.name === DASHBOARD_STARTED ? "started" : "finished", value: custom.value } as DashboardEvent;
+          for (const listener of listeners) listener(heard);
           continue;
         }
         yield event;

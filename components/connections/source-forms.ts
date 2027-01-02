@@ -9,7 +9,8 @@ import { googleBusinessConfigSchema } from "@/lib/sources/googlebusiness/catalog
 import { projectIdOfKey, serviceAccountKeySchema } from "@/lib/sources/google/credential";
 import { mcpConfigSchema, mcpKeySchema } from "@/lib/sources/mcp/catalog";
 import { metaAdsConfigSchema } from "@/lib/sources/metaads/catalog";
-import type { McpAuth, McpService } from "@/lib/sources/mcp/services";
+import type { ConnectWith } from "@/lib/connections/prefill";
+import type { McpService } from "@/lib/sources/mcp/services";
 import { MYSQL_DEFAULT_PORT, mysqlConfigSchema, mysqlPasswordSchema, parseMysqlUrl } from "@/lib/sources/mysql/catalog";
 import { searchConsoleConfigSchema } from "@/lib/sources/searchconsole/catalog";
 import { searchConsolev2ConfigSchema } from "@/lib/sources/searchconsolev2/catalog";
@@ -52,8 +53,8 @@ export type FormSpec = {
   help?: { summary: string; intro: string; code?: string; steps?: string[] };
   /** What "plaintext" storage mode warns about. */
   secretNoun: string;
-  /** MCP servers: signing in with OAuth and/or an API key. The switch (when both) goes after this field. */
-  oauth?: { after: string; options: readonly McpAuth[]; server: string };
+  /** MCP servers: signing in with OAuth, an API key, or neither. The switch (when there's a choice) goes after this field. */
+  oauth?: { after: string; options: readonly ConnectWith[]; server: string };
   /**
    * The source's own checks for its settings and its credential: the same ones the
    * server runs, so the form can show every problem before sending anything.
@@ -333,13 +334,12 @@ GRANT SELECT ON your_db.* TO dashboards_reader;`,
       name: "apiKey",
       label: "API key",
       kind: "password",
-      optional: true,
-      description: "Leave empty for a public server. Prefer a key that can only read: dashboards call tools every time they open.",
+      description: "Prefer a key that can only read: dashboards call tools every time they open.",
     },
     replaceTitle: "Replace key",
     replaceAction: "Test & replace",
     secretNoun: "keys",
-    oauth: { after: "url", options: ["oauth", "key"], server: "the server" },
+    oauth: { after: "url", options: ["oauth", "key", "none"], server: "the server" },
     schemas: { config: mcpConfigSchema, credential: mcpKeySchema },
   },
 };

@@ -18,11 +18,14 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/c
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { ConnectionField } from "@/lib/connections/errors";
+import type { Prefill } from "@/lib/connections/prefill";
 import { connectionNameSchema } from "@/lib/connections/schemas";
 import { apiKeySchema, posthogConfigSchema } from "@/lib/sources/posthog/catalog";
 import { HOST_KINDS, POSTHOG_HOSTS, type HostKind } from "@/lib/sources/posthog/hosts";
 import type { SecretProvider } from "@/lib/secrets/types";
 import { useWorkspaceId } from "@/lib/apps/use-workspace";
+
+import { PrefillNote } from "./prefill-note";
 
 export type SecretMode = SecretProvider | "unconfigured";
 
@@ -33,8 +36,8 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   secretMode: SecretMode;
 } & (
-  | { mode: "create"; /** Called with the new connection's id once it's saved. */ onCreated?: (id: string) => void }
-  | { mode: "replace"; connection: ExistingConnection }
+  | { mode: "create"; prefill?: Prefill; /** Called with the new connection's id once it's saved. */ onCreated?: (id: string) => void }
+  | { mode: "replace"; connection: ExistingConnection; /** Called once the new key or password is saved. */ onSaved?: () => void }
 );
 
 type Values = { name: string; hostKind: HostKind; projectId: string; apiKey: string };
@@ -46,7 +49,10 @@ export function PostHogFormDialog(props: Props) {
   const orgId = useWorkspaceId();
   const { open, onOpenChange, secretMode } = props;
   const replacing = props.mode === "replace";
-  const initial: Values = EMPTY;
+  const prefill = props.mode === "create" ? props.prefill : undefined;
+  const initial: Values = { ...EMPTY, ...prefill?.settings, ...(prefill?.name && { name: prefill.name }) };
+  // The first thing an agent left out.
+  const startAt = (["name", "projectId"] as const).find((key) => !initial[key]) ?? "apiKey";
 
   const [values, setValues] = useState<Values>(initial);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<ConnectionField, string>>>({});
@@ -106,6 +112,7 @@ export function PostHogFormDialog(props: Props) {
         toast.success(replacing ? "Key replaced" : `Connected to ${values.name.trim()}`);
         onOpenChange(false);
         reset();
+        if (props.mode === "replace") props.onSaved?.();
         if (props.mode === "create" && result.data && "id" in result.data && typeof result.data.id === "string") {
           props.onCreated?.(result.data.id);
         }
@@ -143,6 +150,7 @@ export function PostHogFormDialog(props: Props) {
           </DialogHeader>
 
           <FieldGroup className="my-6 gap-5">
+            {prefill?.settings && <PrefillNote />}
             {!replacing && (
               <Field data-invalid={!!fieldErrors.name || undefined}>
                 <FieldLabel htmlFor={ids.name}>Name</FieldLabel>
@@ -155,7 +163,7 @@ export function PostHogFormDialog(props: Props) {
                   autoComplete="off"
                   aria-invalid={!!fieldErrors.name || undefined}
                   required
-                  autoFocus
+                  autoFocus={startAt === "name"}
                 />
                 <FieldError>{fieldErrors.name}</FieldError>
               </Field>
@@ -193,6 +201,7 @@ export function PostHogFormDialog(props: Props) {
                   autoComplete="off"
                   aria-invalid={!!fieldErrors.projectId || undefined}
                   required
+                  autoFocus={startAt === "projectId"}
                 />
                 <FieldDescription>
                   Find it in PostHog&apos;s{" "}
@@ -215,7 +224,7 @@ export function PostHogFormDialog(props: Props) {
                 spellCheck={false}
                 aria-invalid={!!fieldErrors.apiKey || undefined}
                 required
-                autoFocus={replacing}
+                autoFocus={replacing || startAt === "apiKey"}
               />
               <FieldDescription>
                 {replacing ? "Create a key" : <ExternalLink href={`${host.url}/settings/user-api-keys`}>Create a key</ExternalLink>}{" "}

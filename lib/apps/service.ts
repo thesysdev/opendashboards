@@ -34,6 +34,7 @@ import {
   appMemberSchema,
   appRefSchema,
   createAppSchema,
+  newAppSchema,
   renameAppSchema,
   teamAccessSchema,
 } from "./schemas";
@@ -371,9 +372,13 @@ export function createAppService({ db, now = () => new Date(), gate = OPEN_GATE 
       return guard("create", async () => {
         const creating = decide("app", "create", await workspaceFacts(db, scope.userId, scope.orgId));
         if (!creating.allowed) return refusal(creating);
-        const parsed = createAppSchema.safeParse(input);
+        // From the home page, with the prompt its Build chat starts from; or from an agent, without one.
+        const typed = typeof input === "object" && input !== null && "prompt" in input;
+        const parsed = (typed ? createAppSchema : newAppSchema).safeParse(input);
         if (!parsed.success) return fromValidation(parsed.error);
-        const { prompt, connectionIds } = parsed.data;
+        const { connectionIds } = parsed.data;
+        const prompt = "prompt" in parsed.data ? parsed.data.prompt : null;
+        const chosenName = "name" in parsed.data ? parsed.data.name : undefined;
 
         const usable = await db
           .select({ id: dataConnections.id, name: dataConnections.name })
@@ -402,9 +407,9 @@ export function createAppService({ db, now = () => new Date(), gate = OPEN_GATE 
             .values({
               userId: scope.userId,
               orgId: scope.orgId,
-              name: appName(sources, taken.map((row) => row.name)),
+              name: chosenName ?? appName(sources, taken.map((row) => row.name)),
               pendingPrompt: prompt,
-              pendingConnectionIds: connectionIds,
+              pendingConnectionIds: prompt === null ? null : connectionIds,
             })
             .returning({ id: apps.id });
           // The sources picked for it are the app's from the start: they show on it, and the agent is told about them.

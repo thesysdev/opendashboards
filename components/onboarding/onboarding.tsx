@@ -15,7 +15,7 @@ import type { SourceOption } from "@/lib/sources/catalog";
 import { isLegacyConnector } from "@/lib/sources/directory";
 import { cn } from "@/lib/utils";
 
-import { DISCOVERY_PROMPT } from "./discovery-prompt";
+import { DISCOVERY_PROMPT } from "@/lib/apps/discovery-prompt";
 import { useWorkspaceId } from "@/lib/apps/use-workspace";
 
 export type OnboardingConnection = {
