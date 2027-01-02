@@ -4,6 +4,7 @@ import { NOT_WAITING as ENDED } from "@/components/handoffs/messages";
 import { type Actor, done, type Outcome, refuse } from "@/lib/capabilities/actor";
 import { getConnection, mayConnect, mayRenew } from "@/lib/capabilities/connections";
 import { ANY_MCP_SERVER, CATALOG_CATEGORIES, type CatalogEntry } from "@/lib/sources/directory";
+import type { Prefill } from "@/lib/connections/prefill";
 import type { ConnectionType } from "@/lib/sources/catalog";
 
 import { getHandoffService } from ".";
@@ -11,7 +12,7 @@ import type { Handoff } from "./types";
 
 /** What a handoff's page offers, checked again as the person opening it. */
 export type HandoffStep =
-  | { kind: "connect_source"; entry: CatalogEntry }
+  | { kind: "connect_source"; entry: CatalogEntry; prefill?: Prefill }
   | { kind: "sign_in"; connection: { id: string; name: string; source: string } }
   | { kind: "replace_credential"; connection: { id: string; name: string; type: ConnectionType } };
 
@@ -23,7 +24,7 @@ export async function stepOf(actor: Actor, handoff: Handoff): Promise<Outcome<Ha
       const entry = [...CATALOG_CATEGORIES.flatMap((category) => category.entries), ANY_MCP_SERVER].find((each) => each.key === request.source);
       if (!entry) return refuse("not_found", "This source isn't available any more.");
       const allowed = await mayConnect(actor, handoff.orgId);
-      return allowed.ok ? done({ kind: "connect_source", entry }) : allowed;
+      return allowed.ok ? done({ kind: "connect_source", entry, prefill: request.prefill }) : allowed;
     }
     case "sign_in": {
       const connection = await mayRenew(actor, request.connectionId, "signIn");

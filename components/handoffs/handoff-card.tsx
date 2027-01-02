@@ -41,7 +41,8 @@ type Props = { id: string; orgId: string; step: HandoffStep; secretMode: SecretM
 /** The one thing to do, and a way out of it. */
 export function HandoffCard({ id, orgId, step, secretMode }: Props) {
   const [ended, setEnded] = useState<"done" | "cancelled" | null>(null);
-  const [open, setOpen] = useState(false);
+  // Straight to what there is to fill in: the page itself adds nothing to it.
+  const [open, setOpen] = useState(step.kind !== "sign_in");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const pathname = usePathname();
@@ -91,6 +92,7 @@ export function HandoffCard({ id, orgId, step, secretMode }: Props) {
         <ConnectDialog
           source={step.entry.open.kind === "mcp" ? { type: "mcp", flavor: null } : step.entry.open.source}
           service={step.entry.open.kind === "mcp" ? step.entry.open.service : undefined}
+          prefill={step.prefill}
           open={open}
           onOpenChange={setOpen}
           secretMode={secretMode}

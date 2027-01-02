@@ -193,7 +193,7 @@ export const mcpSource: ConnectionSource<McpConfig> = {
           message: "The sign-in to this MCP server expired or was revoked. Sign in again from Data Connections.",
         });
       case "oauth_unsupported":
-        return invalid({ code: "oauth_unsupported", field: "url", message: `OAuth sign-in isn't available for this server: ${error.detail ?? "unsupported"}` });
+        return invalid({ code: "oauth_unsupported", field: "url", message: `OAuth sign-in isn't available for this server: ${error.detail ?? "unsupported"} Use an API key instead, or no key if it's public.` });
       case "oauth_invalid":
         return invalid({
           code: "oauth_invalid",

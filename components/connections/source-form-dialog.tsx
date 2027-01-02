@@ -17,12 +17,14 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import type { ConnectWith, Prefill } from "@/lib/connections/prefill";
 import { connectionNameSchema } from "@/lib/connections/schemas";
-import { MCP_SERVICES, type McpAuth, type McpServiceKey } from "@/lib/sources/mcp/services";
+import { MCP_SERVICES, type McpServiceKey } from "@/lib/sources/mcp/services";
 
 import { CertificateCheckField } from "./certificate-check-field";
 import { showConnectionWarnings } from "./connection-feedback";
 import type { SecretMode } from "./connection-form-dialog";
+import { PrefillNote } from "./prefill-note";
 import { mcpPresetForm, SOURCE_FORMS, type FieldSpec } from "./source-forms";
 import { useWorkspaceId } from "@/lib/apps/use-workspace";
 
@@ -36,7 +38,7 @@ type Props = {
   /** With type "mcp": a known server from the catalog, whose endpoint is fixed. */
   service?: McpServiceKey;
 } & (
-  | { mode: "create"; /** Called with the new connection's id once it's saved. */ onCreated?: (id: string) => void }
+  | { mode: "create"; prefill?: Prefill; /** Called with the new connection's id once it's saved. */ onCreated?: (id: string) => void }
   | { mode: "replace"; connection: { id: string; name: string }; /** Called once the new key or password is saved. */ onSaved?: () => void }
 );
 
@@ -48,22 +50,30 @@ export function SourceFormDialog(props: Props) {
   const returnTo = pathname.includes("/handoff/") ? pathname : undefined;
   const { type, open, onOpenChange, secretMode, service } = props;
   const replacing = props.mode === "replace";
+  const prefill = props.mode === "create" ? props.prefill : undefined;
   const spec = service && type === "mcp" && !replacing ? mcpPresetForm(MCP_SERVICES[service]) : SOURCE_FORMS[type];
   const allFields = replacing ? [spec.credential] : [...spec.fields, spec.credential];
-  // MCP servers: sign in with OAuth (the server's own page), or an API key, as the server allows.
-  const authOptions: readonly McpAuth[] = spec.oauth && !replacing ? spec.oauth.options : ["key"];
-  const [auth, setAuth] = useState<McpAuth>(authOptions[0]);
+  // MCP servers: sign in with OAuth (the server's own page), or an API key, as the server allows, or neither for a public one.
+  const authOptions: readonly ConnectWith[] = spec.oauth && !replacing ? spec.oauth.options : ["key"];
+  const [auth, setAuth] = useState<ConnectWith>(prefill?.auth ?? authOptions[0]);
   const signingIn = auth === "oauth";
   // A sign-in's kind, fixed once added: everyone signs in themselves, or everyone runs as whoever signs in now.
   const [sharing, setSharing] = useState<"personal" | "org">("personal");
-  const fields = signingIn ? allFields.filter((field) => !field.keyOnly && field !== spec.credential) : allFields;
+  const fields = auth !== "key" ? allFields.filter((field) => !field.keyOnly && field !== spec.credential) : allFields;
   // The workspace's personal connections of this source, to offer signing in to one of them instead.
   // MCP servers join theirs on their own, until they sign in through the shared flow.
   const offersExisting = open && !replacing && signingIn && type !== "mcp";
   const [existing, setExisting] = useState<PersonalSignIn[]>([]);
   const choosing = offersExisting && sharing === "personal" && existing.length > 0;
 
-  const initial = (): Record<string, string> => Object.fromEntries(allFields.map((field) => [field.name, field.initial ?? ""]));
+  const initial = (): Record<string, string> => ({
+    ...Object.fromEntries(allFields.map((field) => [field.name, field.initial ?? ""])),
+    ...prefill?.settings,
+    ...(prefill?.name && { name: prefill.name }),
+  });
+  // Where the cursor starts: past what an agent filled in, at the first thing it left out, or else the key.
+  const missing = () => fields.find((field) => !field.optional && !initial()[field.name]) ?? fields.find((field) => field === spec.credential);
+  const startAt = (replacing ? spec.credential : prefill ? missing() : fields[0])?.name;
   const [values, setValues] = useState<Record<string, string>>(initial);
   const [pasted, setPasted] = useState("");
   const [pasteNote, setPasteNote] = useState<string | null>(null);
@@ -91,7 +101,7 @@ export function SourceFormDialog(props: Props) {
 
   function reset() {
     setValues(initial());
-    setAuth(authOptions[0]);
+    setAuth(prefill?.auth ?? authOptions[0]);
     setSharing("personal");
     setExisting([]);
     setPasted("");
@@ -132,6 +142,13 @@ export function SourceFormDialog(props: Props) {
       return { ...settings, ...connection };
     }
     return service ? { ...connection, service } : { ...connection, url: values.url ?? "" };
+  }
+
+  /** The new connection to save, with its key or password, or none for a public server. */
+  function newConnection() {
+    const name = values.name ?? "";
+    if (auth === "none") return { orgId, type, name, url: values.url ?? "", apiKey: "" };
+    return service ? { orgId, type, name, apiKey: values.apiKey ?? "", service } : { orgId, type, ...values };
   }
 
   /** OAuth instead of a key: the server's own sign-in page, then back to Data Connections. */
@@ -179,8 +196,8 @@ export function SourceFormDialog(props: Props) {
         errors[field.name] = field.name === "name" ? "Enter a name." : `${field.label} is required.`;
       }
     }
-    // Signing in with OAuth sends no key, so there's none to check.
-    if (!signingIn) {
+    // Only a key is checked: signing in sends none, and a public server takes none.
+    if (auth === "key") {
       const credential = spec.schemas.credential.safeParse(values[spec.credential.name] ?? "");
       if (!credential.success) errors[spec.credential.name] ??= credential.error.issues[0]?.message ?? "Check this field.";
     }
@@ -214,7 +231,7 @@ export function SourceFormDialog(props: Props) {
       const result =
         props.mode === "replace"
           ? await replaceCredentialAction({ id: props.connection.id, credential: values[spec.credential.name] ?? "" })
-          : await createConnectionAction(service ? { orgId, type, name: values.name ?? "", apiKey: values.apiKey ?? "", service } : { orgId, type, ...values });
+          : await createConnectionAction(newConnection());
 
       if (result.ok) {
         toast.success(replacing ? "Saved" : `Connected to ${(values.name ?? "").trim()}`);
@@ -253,7 +270,7 @@ export function SourceFormDialog(props: Props) {
       <Field key={field.name} data-invalid={!!error || undefined}>
         <FieldLabel htmlFor={id(field.name)}>{field.label}</FieldLabel>
         {field.kind === "textarea" ? (
-          <TextareaWithFile field={field} id={id(field.name)} value={values[field.name] ?? ""} invalid={!!error} onChange={(value) => update(field.name, value)} />
+          <TextareaWithFile field={field} id={id(field.name)} value={values[field.name] ?? ""} invalid={!!error} autoFocus={field.name === startAt} onChange={(value) => update(field.name, value)} />
         ) : (
           <Input
             id={id(field.name)}
@@ -266,7 +283,7 @@ export function SourceFormDialog(props: Props) {
             spellCheck={false}
             aria-invalid={!!error || undefined}
             required={!field.optional}
-            autoFocus={replacing ? field === spec.credential : field === fields[0]}
+            autoFocus={field.name === startAt}
           />
         )}
         {(field.description || field.link) && (
@@ -320,6 +337,7 @@ export function SourceFormDialog(props: Props) {
           </DialogHeader>
 
           <FieldGroup className="my-6 gap-5">
+            {prefill?.settings && <PrefillNote />}
             {choosing && <ExistingSignIns connections={existing} disabled={pending} onSignIn={signInTo} />}
             {!replacing && spec.paste && (
               <Field>
@@ -404,7 +422,7 @@ export function SourceFormDialog(props: Props) {
             </Button>
             <Button type="submit" disabled={pending || storageMissing}>
               {pending && <Loader2Icon className="animate-spin" aria-hidden />}
-              {signingIn ? (pending ? "Opening sign-in…" : choosing ? "Add another" : "Sign in") : pending ? "Testing…" : replacing ? spec.replaceAction : "Test & save"}
+              {signingIn ? (pending ? "Opening sign-in…" : choosing ? "Add another" : "Sign in") : pending ? "Testing…" : replacing ? spec.replaceAction : auth === "none" ? "Connect" : "Test & save"}
             </Button>
           </DialogFooter>
         </form>
@@ -419,12 +437,14 @@ function TextareaWithFile({
   id,
   value,
   invalid,
+  autoFocus,
   onChange,
 }: {
   field: FieldSpec;
   id: string;
   value: string;
   invalid: boolean;
+  autoFocus: boolean;
   onChange: (value: string) => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
@@ -438,6 +458,7 @@ function TextareaWithFile({
         autoComplete="off"
         spellCheck={false}
         aria-invalid={invalid || undefined}
+        autoFocus={autoFocus}
         rows={5}
         className="min-h-24 w-full rounded-md border bg-transparent px-3 py-2 font-mono text-xs shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive"
       />
@@ -500,9 +521,10 @@ function ExistingSignIns({ connections, disabled, onSignIn }: { connections: Per
   );
 }
 
-const AUTH_CHOICES: Record<McpAuth, { title: string; who: string }> = {
-  oauth: { title: "Sign in", who: "With an account on the server" },
-  key: { title: "API key", who: "Shared with your workspace" },
+const AUTH_CHOICES: Record<ConnectWith, { title: string; who: string }> = {
+  oauth: { title: "Sign in", who: "With your account" },
+  key: { title: "API key", who: "Shared with workspace" },
+  none: { title: "No key needed", who: "For a public server" },
 };
 
 /**
@@ -545,7 +567,7 @@ function SharingChoice({
       </ToggleGroup>
       <FieldDescription>
         {value === "personal"
-          ? `Each person sees what their own ${server} account can see. Guests can't see its data.`
+          ? `Each person sees what their own account on ${server} can see. Guests can't see its data.`
           : `Everyone in the workspace, and guests of its apps, query ${server} as you, with whatever your account allows.`}{" "}
         This can&apos;t be changed later.
       </FieldDescription>
@@ -553,7 +575,7 @@ function SharingChoice({
   );
 }
 
-/** How to connect: signing in with an account on the server, or a key shared with the workspace. */
+/** How to connect: signing in with an account on the server, a key shared with the workspace, or neither. */
 function AuthChoice({
   labelId,
   options,
@@ -562,15 +584,17 @@ function AuthChoice({
   onChange,
 }: {
   labelId: string;
-  options: readonly McpAuth[];
-  value: McpAuth;
+  options: readonly ConnectWith[];
+  value: ConnectWith;
   server: string;
-  onChange: (value: McpAuth) => void;
+  onChange: (value: ConnectWith) => void;
 }) {
   const note =
     value === "oauth"
       ? `You sign in on ${server}'s own page.`
-      : "Sent with every request. Anyone you share a dashboard with sees what this key can see.";
+      : value === "none"
+        ? "Anyone can use this server, so there's nothing to enter."
+        : "Sent with every request. Anyone you share a dashboard with sees what this key can see.";
   return (
     <Field>
       {options.length > 1 && <FieldLabel id={labelId}>Connect with</FieldLabel>}
@@ -581,12 +605,12 @@ function AuthChoice({
           aria-labelledby={labelId}
           value={value}
           onValueChange={(next) => {
-            if (next === "oauth" || next === "key") onChange(next);
+            if (next) onChange(next as ConnectWith);
           }}
-          className="w-full"
+          className="w-full items-stretch"
         >
           {options.map((option) => (
-            <ToggleGroupItem key={option} value={option} className="h-auto flex-1 flex-col gap-0 py-2">
+            <ToggleGroupItem key={option} value={option} className="h-auto flex-1 flex-col gap-0 py-2 whitespace-normal">
               <span className="text-sm font-medium">{AUTH_CHOICES[option].title}</span>
               <span className="text-xs font-normal text-muted-foreground">{AUTH_CHOICES[option].who}</span>
             </ToggleGroupItem>

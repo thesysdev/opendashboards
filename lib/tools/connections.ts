@@ -3,6 +3,7 @@ import "server-only";
 import { z } from "zod";
 
 import * as connections from "@/lib/capabilities/connections";
+import { type ConnectWith, type Prefill, prefillProblem, settingsOf, waysToConnect } from "@/lib/connections/prefill";
 import { ANY_MCP_SERVER, CATALOG_CATEGORIES, type CatalogEntry } from "@/lib/sources/directory";
 
 import { defineTool, ids, needsUser, unwrap } from "./define";
@@ -14,6 +15,10 @@ function catalog(): Map<string, CatalogEntry & { category: string }> {
   const entries = [...CATALOG_CATEGORIES.flatMap(({ label, entries }) => entries.map((entry) => ({ ...entry, category: label }))), { ...ANY_MCP_SERVER, category: "Anything else" }];
   return new Map(entries.filter((entry) => offered.has(entry.open.kind === "mcp" ? "mcp" : entry.key)).map((entry) => [entry.key, entry]));
 }
+
+/** `auth` as agents say it, and as the form does. */
+const AUTH = { sign_in: "oauth", key: "key", none: "none" } as const satisfies Record<string, ConnectWith>;
+const authNames = (entry: CatalogEntry) => (Object.keys(AUTH) as (keyof typeof AUTH)[]).filter((name) => waysToConnect(entry).includes(AUTH[name]));
 
 export const connectionTools = [
   defineTool({
@@ -42,23 +47,51 @@ export const connectionTools = [
   defineTool({
     name: "list_sources",
     title: "List sources to connect",
-    description: "The kinds of data source that can be connected here (databases, analytics, ads, any MCP server), with the key connect_source takes. For what's already connected, use list_connections.",
+    description: "The kinds of data source that can be connected here (databases, analytics, ads, any MCP server), with the key connect_source takes, and the `settings` (and for an MCP server, `auth`) it can fill in for the user. For what's already connected, use list_connections.",
     input: z.object({}),
     readOnly: true,
-    run: async () => ({ sources: [...catalog().values()].map(({ key, label, blurb, category }) => ({ source: key, name: label, about: blurb, category })) }),
+    run: async () => ({
+      sources: [...catalog().values()].map((entry) => ({
+        source: entry.key,
+        name: entry.label,
+        about: entry.blurb,
+        category: entry.category,
+        ...(settingsOf(entry).length ? { settings: settingsOf(entry) } : {}),
+        ...(authNames(entry).length ? { auth: authNames(entry) } : {}),
+      })),
+    }),
   }),
   defineTool({
     name: "connect_source",
     title: "Ask to connect a source",
     description:
       "Sends the user to a page where they connect a new data source: they enter its key or sign in there. Returns a link for them, then get_handoff gives the new connection's id. " +
-      "Never ask for a password, key or connection string yourself.",
-    input: z.object({ workspace: ids.workspace, source: z.string().max(60).describe('The source\'s key, from list_sources, e.g. "postgres".') }),
-    run: async ({ workspace, source }, call) => {
+      "Fill in everything you know, so all that's left for them is the secret, or one click. Never ask for a password, key or connection string yourself.",
+    input: z.object({
+      workspace: ids.workspace,
+      source: z.string().max(60).describe('The source\'s key, from list_sources, e.g. "postgres".'),
+      name: z.string().optional().describe('What to call the connection, e.g. "Production database".'),
+      settings: z
+        .record(z.string(), z.union([z.string(), z.number()]))
+        .optional()
+        .describe('The source\'s settings, named as list_sources gives them, e.g. {"host": "db.example.com", "database": "shop"}. Never a password or key.'),
+      auth: z
+        .enum(["sign_in", "key", "none"])
+        .optional()
+        .describe('For an MCP server, how it\'s connected to: signing in on its own page, an API key, or "none" for a public server.'),
+    }),
+    run: async ({ workspace, source, name, settings, auth }, call) => {
       const entry = catalog().get(source);
       if (!entry) throw new ToolError("unknown_source", `There's no source "${source}". list_sources has the ones that can be connected.`);
       unwrap(await connections.mayConnect(call.actor, workspace), { orgId: workspace });
-      return needsUser(call, workspace, { kind: "connect_source", source }, `Connect ${entry.label}: enter its details or sign in on this page.`);
+      const prefill: Prefill = {
+        ...(name !== undefined && { name }),
+        ...(settings && Object.keys(settings).length > 0 && { settings: Object.fromEntries(Object.entries(settings).map(([key, value]) => [key, String(value).trim()])) }),
+        ...(auth && { auth: AUTH[auth] }),
+      };
+      const problem = prefillProblem(entry, prefill);
+      if (problem) throw new ToolError("bad_args", problem);
+      return needsUser(call, workspace, { kind: "connect_source", source, prefill }, `Connect ${name?.trim() || entry.label}: finish it on this page.`);
     },
   }),
   defineTool({

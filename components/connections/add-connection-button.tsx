@@ -4,6 +4,7 @@ import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import type { Prefill } from "@/lib/connections/prefill";
 import type { SourceOption } from "@/lib/sources/catalog";
 import type { McpServiceKey } from "@/lib/sources/mcp/services";
 
@@ -34,6 +35,7 @@ export function AddConnectionButton({
 export function ConnectDialog({
   source,
   service,
+  prefill,
   open,
   onOpenChange,
   secretMode,
@@ -41,12 +43,14 @@ export function ConnectDialog({
 }: {
   source: Pick<SourceOption, "type" | "flavor">;
   service?: McpServiceKey;
+  /** What the form opens filled in with, from the agent that asked for the connection. */
+  prefill?: Prefill;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   secretMode: SecretMode;
   onCreated?: (id: string) => void;
 }) {
-  const dialog = { mode: "create" as const, open, onOpenChange, secretMode, onCreated };
+  const dialog = { mode: "create" as const, open, onOpenChange, secretMode, onCreated, prefill };
   if (source.type === "postgres") return <PostgresFormDialog {...dialog} flavor={source.flavor} />;
   if (source.type === "posthog") return <PostHogFormDialog {...dialog} />;
   // Keyed by preset, so switching between servers starts from a fresh form.

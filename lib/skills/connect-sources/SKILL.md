@@ -11,8 +11,11 @@ You never handle credentials. Keys, passwords and sign-ins are typed by the pers
 
 1. `list_connections`: it may be there already.
 2. `list_sources` for the source's key. A product that isn't listed may have an MCP server: use `mcp`.
-3. `connect_source`. It answers with `needs_user`: give the person the link and one line on what they'll need (a read-only database user, an API key, or just their account).
-4. When they say they're done, `get_handoff`. When it's `done`, `result.connection` is the new connection's id. Carry on with what they wanted.
+3. `connect_source`, with everything you know filled in: a `name`, the `settings` that source lists, and for an MCP server `auth` ("none" for a public one). The person should only have to add the secret, or click once.
+   - If a setting is missing and isn't secret (a host, a database name, a property id), ask for it in the conversation first. Don't guess: leave it out if they don't know it, and they can fill it in on the page.
+   - Never put a password or key in a setting or an address.
+4. It answers with `needs_user`: give the person the link and one line on what's left to do there (type the password, paste the key, sign in, or just press Connect). Don't repeat what's already filled in.
+5. When they say they're done, `get_handoff`. When it's `done`, `result.connection` is the new connection's id. Carry on with what they wanted.
 
 Nothing to connect yet? `list_sample_data` and `add_sample_data` let them try it with sample data.
 

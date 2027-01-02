@@ -43,7 +43,8 @@ vi.mock("@/lib/dashboards", async (original) => ({
 
 const { chatTools } = await import("@/lib/agent/tools");
 const { agentTools } = await import("@/lib/tools/registry");
-const { finishConnectionHandoff } = await import("@/lib/handoffs/run");
+const { finishConnectionHandoff, stepOf } = await import("@/lib/handoffs/run");
+const { getHandoffService } = await import("@/lib/handoffs");
 const { reportDashboardView } = await import("@/lib/capabilities/dashboards");
 
 const line = (id: string) => `\n]]>openui:content?artifact_id=${id}&type=dashboard&name=Orders&version=1\n`;
@@ -158,6 +159,18 @@ describe("what only the person can do", () => {
     expect(await call("ed", "get_handoff", { handoff: id })).toEqual({ handoff: id, status: "waiting" });
     expect(await call("ann", "get_handoff", { handoff: id })).toEqual({ refused: "not_found" });
     expect(await call("vi", "connect_source", { workspace: orgId, source: "postgres" })).toEqual({ refused: "forbidden" });
+    expect(await db.select().from(handoffs)).toHaveLength(1);
+  });
+
+  it("opens the form filled in with what the agent knew, or tells the agent what's wrong with it", async () => {
+    const coinGecko = { workspace: orgId, source: "mcp", name: "CoinGecko", settings: { url: "https://mcp.example.com/mcp" }, auth: "none" };
+    const id = await waiting(await call("ed", "connect_source", coinGecko));
+    const step = await stepOf(actorOf("ed"), (await getHandoffService().get("ed", id))!);
+    expect(step).toMatchObject({ ok: true, data: { prefill: { name: "CoinGecko", settings: { url: "https://mcp.example.com/mcp" }, auth: "none" } } });
+
+    for (const settings of [{ url: "not an address" }, { url: "https://mcp.example.com/mcp", apiKey: "secret" }]) {
+      expect(await call("ed", "connect_source", { ...coinGecko, settings })).toEqual({ refused: "bad_args" });
+    }
     expect(await db.select().from(handoffs)).toHaveLength(1);
   });
 
